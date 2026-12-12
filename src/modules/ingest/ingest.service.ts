@@ -1,0 +1,36 @@
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { CreateEventDto } from './dto/create-event.dto.js';
+import { EventsRepository } from './events.repository.js';
+
+@Injectable()
+export class IngestService {
+  private readonly logger = new Logger(IngestService.name);
+
+  constructor(private readonly repository: EventsRepository) {}
+
+  async accept(dto: CreateEventDto): Promise<{ id: string }> {
+    try {
+      const id = await this.repository.create({
+        patientId: dto.patientId,
+        type: dto.type,
+        data: dto.data,
+        ts: new Date(dto.ts),
+        receivedAt: new Date(),
+      });
+      return { id };
+    } catch (error) {
+      // Driver and Mongoose messages can contain document values, so only the
+      // error name and code are logged.
+      const { name, code } = error as {
+        name?: string;
+        code?: string | number;
+      };
+      this.logger.error(`Failed to store event: ${name} ${code ?? ''}`.trim());
+      throw new ServiceUnavailableException('Event could not be stored');
+    }
+  }
+}
