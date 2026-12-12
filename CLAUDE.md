@@ -71,5 +71,5 @@ None. There is no task tracker or chat integration in this repository. The Git h
 
 ## Open items
 
-- Define the stack. Then replace the placeholders `{{BUILD_COMMAND}}`, `{{LINT_COMMAND}}` and `{{TEST_COMMAND}}` in [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md), and `{{SOURCE_DIRECTORY}}` and `{{INFRA_DIRECTORY}}` in `backend-developer.md`, `docs-locating-context` and `general-interviewing-feature-spec`.
+- Define the test command and replace the placeholder `{{TEST_COMMAND}}` in [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md) and `general-triaging-new-requests`.
 - Define continuous integration (no workflow exists yet).

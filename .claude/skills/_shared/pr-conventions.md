@@ -64,10 +64,10 @@ No reviewers are assigned automatically. Do not pass `--reviewer` unless the use
 
 ## Validation before committing
 
-Run these commands before committing. They are defined when the stack is chosen.
+Run these commands before committing. The test command is not defined yet.
 
-- Build: `{{BUILD_COMMAND}}`
-- Lint: `{{LINT_COMMAND}}`
+- Build: `npm run build`
+- Lint: `npm run lint`
 - Test: `{{TEST_COMMAND}}`
 
 If a command is not defined yet, say so in the PR and describe the manual check performed.

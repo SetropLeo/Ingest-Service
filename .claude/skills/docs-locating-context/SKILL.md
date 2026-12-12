@@ -21,7 +21,7 @@ Stop as soon as the request is answered. Read the next layer only if information
 | 6 | `docs/architecture/c4/c1-system-context.md`, `c2-containers.md`, `docs/features/system-map.md` | Request that crosses services or journeys. |
 | 7 | `docs/standards/` | Naming, diagram and documentation conventions. |
 | 8 | `docs/research/` | Only if the request is about new research. |
-| 9 | Code in `{{SOURCE_DIRECTORY}}` and `{{INFRA_DIRECTORY}}` | Last layer: confirm what the documentation claims. |
+| 9 | Code in `src/` and the infrastructure files at the root (`Dockerfile`, `docker-compose.yml`) | Last layer: confirm what the documentation claims. |
 
 Shortcut: `Grep` the key term (event name, route, stored key, rule ID) across `docs/` before opening whole files.
 

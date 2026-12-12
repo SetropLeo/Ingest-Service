@@ -4,14 +4,16 @@
 
 ## What's here
 
-├── docs/                         ← generic skeleton of the documentation tree
-│   ├── README.md                 ← general index — "where to go for each question"
-│   ├── 01-overview.md            ← template for the product's high-level overview
-│   ├── standards/                ← conventions readable by anyone on the team
-│   ├── decisions/                ← ADRs (Architecture Decision Records)
-│   ├── architecture/             ← structured architecture (C4-like) + practice guide per area
-│   ├── features/                 ← user stories/journeys (structure + templates)
-│   └── research/                 ← market/technical research on various topics
+```text
+docs/
+├── README.md                 ← this index: "where to go for each question"
+├── 01-overview.md            ← purpose, area, decisions that apply to the whole service
+├── standards/                ← conventions readable by anyone on the team
+├── decisions/                ← ADRs (Architecture Decision Records)
+├── architecture/             ← structured architecture; c4/backend/ holds the backend document
+├── features/                 ← user stories/journeys (structure + templates, no journey yet)
+└── research/                 ← market/technical research (no entry yet)
+```
 
 ## 1. How to Navigate
 
@@ -37,7 +39,7 @@ Documentation goes from **product vision** → **structured architecture** → *
 | Document | Covers |
 |---|---|
 | [01-overview.md](01-overview.md) | Purpose, areas/modules, roles/permissions, timeline, relationship between areas |
-| `architecture/c4/<area>/architecture.md` | One deep architecture document per real area of the product (replace `<area>` with the name of each module/stack) |
+| [architecture/c4/backend/architecture.md](architecture/c4/backend/architecture.md) | Deep architecture of the backend, the only area. Further areas get their own `architecture/c4/<area>/architecture.md` |
 
 ### 2.2 Architecture (`architecture/`) — Structured Cross-Area View
 
@@ -49,7 +51,7 @@ The actual content of each journey/feature (user story, rules, permissions, scen
 
 ### 2.4 Decisions (`decisions/`) — ADRs
 
-Formal record of architectural/convention decisions, in Context/Decision/Consequences format. See [decisions/README.md](decisions/README.md).
+Formal record of architectural/convention decisions, in Context/Decision/Consequences format: [decisions/README.md](decisions/README.md) lists the accepted ones.
 
 ### 2.5 Conventions (`standards/`) — Readable Reference for Anyone on the Team
 
@@ -61,7 +63,7 @@ Market, benchmark and technical studies done without any commitment to becoming 
 
 ### 2.7 Practice Guides per Area (`architecture/c4/<area>/practice/`)
 
-"How to write code", not "what we decided and why" (that is the `architecture.md` in §2.1, the sibling of each `practice/`). Each has its own `README.md` route map.
+"How to write code", not "what we decided and why" (that is the `architecture.md` in §2.1, the sibling of each `practice/`). Each has its own `README.md` route map. None exists yet: the backend has no code to describe.
 
 ## 3. General Conventions
 
@@ -69,4 +71,4 @@ Content in English, English kebab-case for folder and file names, every diagram 
 
 ## 4. Open Items
 
-- **Additional folders possible, not included in this template** because their real content is 100% specific to each product: `product/` (personas, glossary, confirmed business rules, current prioritization per journey — business view without architecture detail), `domains/` (grouping by business domain, between journey and code module), `legal/` (publishable legal documents), `visual-identity/` (brand assets). Create them only when the project actually needs them — it is not mandatory to replicate the whole taxonomy at once.
+- **Additional folders possible, not created** because their real content is 100% specific to each product: `product/` (personas, glossary, confirmed business rules, current prioritization per journey — business view without architecture detail), `domains/` (grouping by business domain, between journey and code module), `legal/` (publishable legal documents), `visual-identity/` (brand assets). Create them only when the project actually needs them — it is not mandatory to replicate the whole taxonomy at once.
