@@ -36,13 +36,7 @@ gh label create <name> --color <color> --description "<description>" --force
 
 ## Commits
 
-- Subject: `<prefix>: <description>`, one line, describing what the commit does.
-- Body: only the co-author trailer, separated by a blank line:
-
-  ```
-  Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
-  ```
-
+- Message: `<prefix>: <description>`, one line, describing what the commit does. No body.
 - Add only the files of the change, by name: `git add <file1> <file2> ...`. `git add -A`, `git add --all` and `git add .` are blocked by the hook `.claude/hooks/block-git-add-all.js`.
 - Never discard changes that are not yours (`git checkout --`, `git restore`, `git reset --hard`, `git clean`).
 - Check `git status` before each commit so that no unrelated file is included.
