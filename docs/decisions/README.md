@@ -1,0 +1,21 @@
+# Decisions (ADRs) — Index
+
+> Architecture Decision Records — formal record of the project's architecture/convention decisions, in Context/Decision/Consequences format. See [../standards/documentation.md](../standards/documentation.md) for when to open a new ADR instead of just editing an area/architecture document.
+
+## ADRs
+
+| # | Title | Status | Date |
+|---|---|---|---|
+| [0001](0001-adr-template.md) | {{Title of the first real decision}} | Proposed | {{YYYY-MM-DD}} |
+
+## When to Open an ADR
+
+- A decision that changes the structure/convention of the documentation itself, not just the content of a specific area.
+- An architectural decision that **reverses or replaces** a previous decision already documented — the ADR makes that change traceable, instead of a silent edit that erases the reason for the old decision.
+- A decision that affects more than one area and has no single natural owner in one `architecture.md`.
+
+Technical decisions specific to one area (e.g. "use X as the Backend's ORM") remain recorded with their full rationale inside that area's own architecture document (`../architecture/c4/<area>/architecture.md`) — they do not need their own ADR, unless the decision is reversed later and it is worth keeping the history of the change.
+
+## Numbering
+
+Sequential, never reused — an ADR is never renumbered, even if its status changes to "Superseded" by a later ADR (the old ADR stays, with a note linking to what replaced it).
