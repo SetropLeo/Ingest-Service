@@ -71,5 +71,4 @@ None. There is no task tracker or chat integration in this repository. The Git h
 
 ## Open items
 
-- Define the test command and replace the placeholder `{{TEST_COMMAND}}` in [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md) and `general-triaging-new-requests`.
 - Define continuous integration (no workflow exists yet).
