@@ -1,6 +1,6 @@
 # Ingest Service
 
-Data ingestion service built with NestJS.
+Data ingestion service built with NestJS and MongoDB.
 
 ## Prerequisites
 
@@ -13,18 +13,34 @@ Data ingestion service built with NestJS.
 docker compose up --build
 ```
 
-The API listens on `http://localhost:3000`. It has no routes yet, so any request returns `404`.
+This starts MongoDB and the API. The API waits for MongoDB to be healthy, then listens on `http://localhost:3000`. It has no routes yet, so any request returns `404`.
 
-Stop it with `docker compose down`.
+Stop it with `docker compose down`. Add `-v` to also delete the MongoDB data volume.
 
 ## Run without Docker
 
+Start only MongoDB, which is published on `127.0.0.1:27017`:
+
 ```bash
+docker compose up -d mongo
+```
+
+Then run the API on your machine:
+
+```bash
+cp .env.example .env
 npm ci
 npm run start:dev
 ```
 
-The port can be changed with the `PORT` environment variable (default `3000`).
+## Configuration
+
+The application reads these variables from the environment and from a `.env` file. `.env.example` has values that work against the MongoDB started above.
+
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `PORT` | No | `3000` | HTTP port of the API |
+| `MONGODB_URI` | Yes | none | MongoDB connection string. The application does not start without it |
 
 ## Scripts
 
