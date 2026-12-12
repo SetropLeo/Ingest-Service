@@ -71,6 +71,5 @@ None. There is no task tracker or chat integration in this repository. The Git h
 
 ## Open items
 
-- Define the stack, and with it the build, lint and test commands used in `pr-conventions.md`.
-- Decide whether a code-implementation agent is needed once the stack exists.
+- Define the stack. Then replace the placeholders `{{BUILD_COMMAND}}`, `{{LINT_COMMAND}}` and `{{TEST_COMMAND}}` in [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md), and `{{SOURCE_DIRECTORY}}` and `{{INFRA_DIRECTORY}}` in `backend-developer.md`, `docs-locating-context` and `general-interviewing-feature-spec`.
 - Define continuous integration (no workflow exists yet).
