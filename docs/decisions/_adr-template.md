@@ -1,4 +1,4 @@
-# 0001 — {{Short decision title, in the infinitive/affirmative, e.g. "Adopt X instead of Y"}}
+# NNNN — {{Short decision title, in the infinitive/affirmative, e.g. "Adopt X instead of Y"}}
 
 > Status: {{Proposed | Accepted | Accepted, with accepted risk | Superseded (see ADR NNNN) | Rejected}} · Date: {{YYYY-MM-DD}}
 
