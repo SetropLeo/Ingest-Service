@@ -6,7 +6,7 @@
 
 The Ingest Service is the entry point for patient events sent by external systems (such as health record systems and monitoring devices). It accepts them over HTTP, processes them and stores the result in MongoDB so that the rest of a platform can rely on it. The data is clinical: an event must not be silently lost or counted twice, which is what the design has to guarantee.
 
-**Current state:** a NestJS application that runs in Docker next to a MongoDB container and connects to it. Its only routes are `GET /v1/livez` and `GET /v1/healthz`. It stores nothing yet. Tests use mocks, with no database.
+**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Events are accepted and stored, not processed, and duplicates are not detected. Tests use mocks, with no database.
 
 ## 2. Areas/Modules
 
@@ -23,6 +23,7 @@ Infrastructure decisions that apply to the whole service:
 | Code organization: `infrastructure/` separate from `modules/` | [ADR 0001](decisions/0001-modular-monolith-infrastructure-and-modules.md) |
 | Runtime: Node.js 24 | [ADR 0002](decisions/0002-use-nodejs-24.md) |
 | Database: MongoDB standalone, no replica set | [ADR 0003](decisions/0003-mongodb-standalone-without-replica-set.md) |
+| Answer an event only after a durable write | [ADR 0004](decisions/0004-acknowledge-events-after-durable-write.md) |
 
 ## 3. Roles and Permissions
 
@@ -35,15 +36,17 @@ There are no roles. Authentication and authorization are out of scope: callers a
 | 2026-12-12 | Project initialised: empty NestJS application on Node 24, run with Docker. ADRs 0001 and 0002 accepted |
 | 2026-12-12 | Database step: MongoDB in Compose, connection module in the application. ADR 0003 accepted |
 | 2026-12-12 | Health check step: `GET /v1/livez`, `GET /v1/healthz`, a Compose health check and the first tests, with mocks |
+| 2026-12-12 | Event step: `POST /events` validates and stores events with a durable write, `503` when MongoDB fails. ADR 0004 accepted |
 
 ## 5. Relationship Between Areas
 
-The backend is the only area. Dashed elements are planned, not implemented. The link to MongoDB exists, but nothing is stored yet.
+The backend is the only area. Dashed elements are planned, not implemented. Events are accepted and stored in MongoDB; processing them is planned.
 
 ```mermaid
 flowchart TD
-    Senders((External senders)) -.->|HTTP, only livez and healthz| Backend[Backend]
-    Backend -->|connection only| Mongo[[MongoDB]]
+    Senders((External senders)) -->|HTTP, POST /events| Backend[Backend]
+    Backend -->|stores events, 202 after journal write| Mongo[[MongoDB]]
+    Backend -.->|processing, planned| Mongo
 ```
 
 ## 6. Next Documents
@@ -55,4 +58,4 @@ flowchart TD
 
 ## 7. Open Items
 
-- The open design questions (queue, duplicates, late events, failed events, logging) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.
+- The open design questions (queue, duplicates, late events, failed events, tests against a real MongoDB) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.
