@@ -41,6 +41,15 @@ gh label create <name> --color <color> --description "<description>" --force
 - Never discard changes that are not yours (`git checkout --`, `git restore`, `git reset --hard`, `git clean`).
 - Check `git status` before each commit so that no unrelated file is included.
 
+### Atomic commits
+
+- One commit is one logical change: one fix, one feature, one rule, one document or one configuration. Do not mix topics in the same commit.
+- Split a change into a sequence of commits when it has independent parts. Each commit should leave the repository in a valid state on its own.
+- Documentation and code are separate commits, unless the code cannot make sense without its documentation in the same change.
+- Commit the files of one part, in the order they depend on each other (for example, a config file before the file that uses it), and check `git status` before the next commit.
+- Keep a commit small enough to be reviewed in one reading. If a commit needs an explanation longer than the subject line, split it.
+- Reverting a commit must not break the others. If a change needs a follow-up fix, make it a new commit, not an amendment of an already shared commit.
+
 ## Pull request body
 
 Read `.github/PULL_REQUEST_TEMPLATE.md` when the PR is created and fill in every section. Write the body to a temporary file and pass it with `--body-file`. The body ends with:
