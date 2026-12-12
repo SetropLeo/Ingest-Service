@@ -16,14 +16,14 @@ See [feature-template.md §3](feature-template.md#3-id-convention) for the forma
 
 | Area | Where the real convention is |
 |---|---|
-| {{Area 1}} | `../architecture/c4/{{area-1}}/practice/<NN>-code-style.md` |
+| Backend | Not written yet: `../architecture/c4/backend/practice/` is created with the first code that sets patterns. Folder layout is in [ADR 0001](../decisions/0001-modular-monolith-infrastructure-and-modules.md) |
 
-Fill in one line per real area of the product. The code convention of each area is defined in its own practice guide.
+The code convention of each area is defined in its own practice guide.
 
 ## 4. Infrastructure Resource Naming
 
-{{Cloud project, domain, subdomain per service, environment convention (dev/staging/production) — specific to each project. See `../architecture/c4/<infra-area>/architecture.md` for the real decision.}}
+No cloud resources or environments exist: the service only runs locally (see [backend architecture §8](../architecture/c4/backend/architecture.md#8-deploy-and-environments)). The Compose service is named `api`.
 
 ## 5. Open Items
 
-- {{Branch/commit naming convention, if not yet confirmed in any architecture document — record it here as `To be defined` until decided.}}
+- None. Branch and commit naming is defined in `.claude/skills/_shared/pr-conventions.md`.
