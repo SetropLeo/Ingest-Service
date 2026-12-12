@@ -41,7 +41,8 @@ The documentation describes the state in which it was written. When it disagrees
 Each flow is a chain of existing agents and skills. Never reimplement the orchestration by hand. Trigger each piece by name, in the order given.
 
 ### Flow A: architecture documentation
-`docs-architect` writes or updates documents in `docs/architecture/`, `docs/decisions/` and `docs/standards/`. It follows its own conventions and reports what it changed.
+1. `docs-architect` writes or updates documents in `docs/architecture/`, `docs/decisions/` and `docs/standards/`. It follows its own conventions and reports what it changed.
+2. `backend-developer` with category `docs`: creates the branch from `origin/master` over the files already written, commits them and opens the pull request against `master`. It does not rewrite the content of the documents.
 
 ### Flow B: new user story (capability that does not exist yet)
 1. `docs-features-scaffold-journey`: creates the journey in `docs/features/` if it does not exist yet.
