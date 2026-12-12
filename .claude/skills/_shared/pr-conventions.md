@@ -36,16 +36,19 @@ gh label create <name> --color <color> --description "<description>" --force
 
 ## Commits
 
-- Subject: `<prefix>: <description>`, one line, describing what the commit does.
-- Body: only the co-author trailer, separated by a blank line:
-
-  ```
-  Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
-  ```
-
+- Message: `<prefix>: <description>`, one line, describing what the commit does. No body.
 - Add only the files of the change, by name: `git add <file1> <file2> ...`. `git add -A`, `git add --all` and `git add .` are blocked by the hook `.claude/hooks/block-git-add-all.js`.
 - Never discard changes that are not yours (`git checkout --`, `git restore`, `git reset --hard`, `git clean`).
 - Check `git status` before each commit so that no unrelated file is included.
+
+### Atomic commits
+
+- One commit is one logical change: one fix, one feature, one rule, one document or one configuration. Do not mix topics in the same commit.
+- Split a change into a sequence of commits when it has independent parts. Each commit should leave the repository in a valid state on its own.
+- Documentation and code are separate commits, unless the code cannot make sense without its documentation in the same change.
+- Commit the files of one part, in the order they depend on each other (for example, a config file before the file that uses it), and check `git status` before the next commit.
+- Keep a commit small enough to be reviewed in one reading. If a commit needs an explanation longer than the subject line, split it.
+- Reverting a commit must not break the others. If a change needs a follow-up fix, make it a new commit, not an amendment of an already shared commit.
 
 ## Pull request body
 
@@ -61,7 +64,13 @@ No reviewers are assigned automatically. Do not pass `--reviewer` unless the use
 
 ## Validation before committing
 
-There is no build, lint or test command yet, because the project has no stack. This section is to be defined when the first stack is chosen. Until then, describe in the PR how the change was checked.
+Run these commands before committing. They are defined when the stack is chosen.
+
+- Build: `{{BUILD_COMMAND}}`
+- Lint: `{{LINT_COMMAND}}`
+- Test: `{{TEST_COMMAND}}`
+
+If a command is not defined yet, say so in the PR and describe the manual check performed.
 
 ## Continuous integration
 

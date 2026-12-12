@@ -4,10 +4,11 @@ Ingest Service: the data ingestion service of this project. This file covers **o
 
 ## Core rule: delegate, never execute by hand
 
-For any task that changes something in this repository (documentation, the `.claude/` configuration, this file, or code once a stack exists), the versioned `.claude/` setup is the source of truth. Changes follow the same flow: branch → commit → pull request, following [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md). Nothing is committed or pushed directly to `master`.
+For any task that changes something in this repository (documentation, the `.claude/` configuration, this file, or code), the versioned `.claude/` setup is the source of truth. Changes follow the same flow: branch → commit → pull request, following [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md). Nothing is committed or pushed directly to `master`.
 
 | Agent | Covers |
 |---|---|
+| [`backend-developer`](.claude/agents/backend-developer.md) | Implements a bug fix, feature or improvement whose category and description are defined, validates it, commits and opens the pull request against `master` |
 | [`docs-architect`](.claude/agents/docs-architect.md) | Architecture documentation: `docs/01-overview.md`, `docs/architecture/**`, `docs/decisions/**`, `docs/standards/**`, `docs/research/**` |
 
 The `description` of each agent and skill already triggers it from a natural-language request. This file documents only the **order in which they are chained**, which no `description` covers alone.
@@ -40,7 +41,8 @@ The documentation describes the state in which it was written. When it disagrees
 Each flow is a chain of existing agents and skills. Never reimplement the orchestration by hand. Trigger each piece by name, in the order given.
 
 ### Flow A: architecture documentation
-`docs-architect` writes or updates documents in `docs/architecture/`, `docs/decisions/` and `docs/standards/`. It follows its own conventions and reports what it changed.
+1. `docs-architect` writes or updates documents in `docs/architecture/`, `docs/decisions/` and `docs/standards/`. It follows its own conventions and reports what it changed.
+2. `backend-developer` with category `docs`: creates the branch from `origin/master` over the files already written, commits them and opens the pull request against `master`. It does not rewrite the content of the documents.
 
 ### Flow B: new user story (capability that does not exist yet)
 1. `docs-features-scaffold-journey`: creates the journey in `docs/features/` if it does not exist yet.
@@ -49,8 +51,12 @@ Each flow is a chain of existing agents and skills. Never reimplement the orches
 
 Follow [`docs-features-conventions.md`](.claude/skills/_shared/docs-features-conventions.md). Changes to `docs/features/` are never edited by hand outside these skills.
 
-### Flow C: code change
-There is no implementation agent yet, because the project has no stack. Until one exists, make the change on a branch created from `origin/master`, check it as described in `pr-conventions.md`, commit only the changed files and open a pull request against `master`.
+### Flow C: code change, from a natural-language request
+1. `general-triaging-new-requests`: classifies the request (category and context in the documentation) and asks the user whether to implement it now or follow the manual process.
+2. If the user chooses to implement now: `general-interviewing-feature-spec` (only for a complex request) turns the request into a spec, and then `backend-developer` receives the category and the description.
+3. `backend-developer`: reads the documentation with `docs-locating-context`, investigates the code, creates the branch from `origin/master`, implements, validates, commits and opens the pull request against `master`. It asks the user before triggering `docs-architect` when the change touches something documented.
+
+The category (`bug`, `feature`, `improvement`, `docs` or `chore`) and the description of the change are required input for `backend-developer`.
 
 ### Flow D: audit of the `.claude/` catalog
 After reorganizing `docs/`, or periodically: skill `auditing-agents-and-skills-vs-docs` (read-only unless `--fix` or `--pr` is requested).
@@ -65,6 +71,5 @@ None. There is no task tracker or chat integration in this repository. The Git h
 
 ## Open items
 
-- Define the stack, and with it the build, lint and test commands used in `pr-conventions.md`.
-- Decide whether a code-implementation agent is needed once the stack exists.
+- Define the stack. Then replace the placeholders `{{BUILD_COMMAND}}`, `{{LINT_COMMAND}}` and `{{TEST_COMMAND}}` in [`pr-conventions.md`](.claude/skills/_shared/pr-conventions.md), and `{{SOURCE_DIRECTORY}}` and `{{INFRA_DIRECTORY}}` in `backend-developer.md`, `docs-locating-context` and `general-interviewing-feature-spec`.
 - Define continuous integration (no workflow exists yet).
