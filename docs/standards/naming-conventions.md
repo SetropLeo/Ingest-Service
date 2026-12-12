@@ -16,7 +16,7 @@ See [feature-template.md §3](feature-template.md#3-id-convention) for the forma
 
 | Area | Where the real convention is |
 |---|---|
-| Backend | Not written yet: `../architecture/c4/backend/practice/` is created with the first code that sets patterns. Folder layout is in [ADR 0001](../decisions/0001-modular-monolith-infrastructure-and-modules.md) |
+| Backend | Not written yet: `../architecture/c4/backend/practice/` is created once the code has enough modules to set patterns. Folder layout is in [ADR 0001](../decisions/0001-modular-monolith-infrastructure-and-modules.md) |
 
 The code convention of each area is defined in its own practice guide.
 
