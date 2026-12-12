@@ -13,7 +13,7 @@ Data ingestion service built with NestJS and MongoDB.
 docker compose up --build
 ```
 
-This starts MongoDB and the API. The API waits for MongoDB to be healthy, then listens on `http://localhost:3000`. It has no routes yet, so any request returns `404`.
+This starts MongoDB and the API. The API waits for MongoDB to be healthy, then listens on `http://localhost:3000`. Add `--wait` to make the command return only once both containers are healthy.
 
 Stop it with `docker compose down`. Add `-v` to also delete the MongoDB data volume.
 
@@ -33,6 +33,26 @@ npm ci
 npm run start:dev
 ```
 
+## Health checks
+
+| Route | Answers | Used for |
+|---|---|---|
+| `GET /v1/livez` | `200` with `{"status":"ok"}` while the process runs. It checks no dependency | Telling whether the process is alive. Restarting the API does not fix a database that is down, so it ignores MongoDB |
+| `GET /v1/healthz` | `200` when MongoDB is reachable, `503` when it is not. The body lists the MongoDB check and never includes the connection string | Telling whether the API can do its work. Docker Compose uses it as the health check of the `api` service |
+
+```bash
+curl -i http://localhost:3000/v1/livez
+curl -i http://localhost:3000/v1/healthz
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+The tests call the routes over HTTP with the MongoDB health check mocked, so they need neither Docker nor a database. They cover `GET /v1/livez` answering `200` even when MongoDB is down without calling the check, and `GET /v1/healthz` answering `200` and `503`.
+
 ## Configuration
 
 The application reads these variables from the environment and from a `.env` file. `.env.example` has values that work against the MongoDB started above.
@@ -49,5 +69,6 @@ The application reads these variables from the environment and from a `.env` fil
 | `npm run build` | Compile to `dist/` |
 | `npm run start:dev` | Start in watch mode |
 | `npm run start:prod` | Run the compiled build |
+| `npm test` | Run the tests |
 | `npm run lint` | Lint `src/` with oxlint |
 | `npm run format` | Format `src/` with Prettier |
