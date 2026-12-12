@@ -55,7 +55,13 @@ No reviewers are assigned automatically. Do not pass `--reviewer` unless the use
 
 ## Validation before committing
 
-There is no build, lint or test command yet, because the project has no stack. This section is to be defined when the first stack is chosen. Until then, describe in the PR how the change was checked.
+Run these commands before committing. They are defined when the stack is chosen.
+
+- Build: `{{BUILD_COMMAND}}`
+- Lint: `{{LINT_COMMAND}}`
+- Test: `{{TEST_COMMAND}}`
+
+If a command is not defined yet, say so in the PR and describe the manual check performed.
 
 ## Continuous integration
 
