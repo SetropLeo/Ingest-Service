@@ -39,7 +39,7 @@ Return the category and the description to the caller, ready for `backend-develo
 
 ## Step 4b — Manual process
 
-No branch, commit, push, pull request. Investigate the code, guided by the briefing. Make the smallest change that solves the request. Validate it with `{{BUILD_COMMAND}}`, `{{LINT_COMMAND}}` and `{{TEST_COMMAND}}`, as defined in [pr-conventions.md](../_shared/pr-conventions.md). If they are not defined yet, say so. Report the changed files. Committing and opening a pull request are left to the user.
+No branch, commit, push, pull request. Investigate the code, guided by the briefing. Make the smallest change that solves the request. Validate it with `npm run build`, `npm run lint` and `{{TEST_COMMAND}}`, as defined in [pr-conventions.md](../_shared/pr-conventions.md). If they are not defined yet, say so. Report the changed files. Committing and opening a pull request are left to the user.
 
 ## Step 5 — Summary
 

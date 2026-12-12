@@ -26,7 +26,7 @@ Uncommitted changes, including staged ones, are never discarded or touched. If c
 ## Step 2 — Read the documentation and investigate the code
 
 1. Invoke `docs-locating-context` (via `Skill`) with the description. Read the files the briefing points to, in order. If the briefing lacks information, the skill goes deeper layer by layer. Respect the rules (`…-Rxx`) and the ADRs it cites: a change that contradicts an accepted ADR is not carried out silently; ask the user.
-2. Only then search the code (`Grep`/`Glob` in `{{SOURCE_DIRECTORY}}` and `{{INFRA_DIRECTORY}}`) and follow the chain of calls until:
+2. Only then search the code (`Grep`/`Glob` in `src/` and the infrastructure files at the root: `Dockerfile` and `docker-compose.yml`) and follow the chain of calls until:
    - **bug**: the real root cause, not the first similar-looking place;
    - **feature**: the correct extension points, reusing the existing patterns of the module;
    - **improvement**: the specific snippet, and why the current one is insufficient.

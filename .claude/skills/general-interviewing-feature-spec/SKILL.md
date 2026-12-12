@@ -18,7 +18,7 @@ Refuse and return immediately ("the request is already direct; an interview is n
 
 ## Step 1 — Light grounding
 
-Before asking, read what the documentation and the code already answer. Apply the skill `docs-locating-context` (or follow its routing by hand) and `Grep` in `{{SOURCE_DIRECTORY}}`. Do not ask what an ADR or a rule already decides; cite the ADR or rule in the question when it restricts the options.
+Before asking, read what the documentation and the code already answer. Apply the skill `docs-locating-context` (or follow its routing by hand) and `Grep` in `src/`. Do not ask what an ADR or a rule already decides; cite the ADR or rule in the question when it restricts the options.
 
 ## Step 2 — Interview (`AskUserQuestion`, up to 4 questions per call)
 
