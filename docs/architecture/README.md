@@ -41,4 +41,4 @@ Same discipline as [../01-overview.md](../01-overview.md) — see [../standards/
 ## 4. Open Items
 
 - **C4 "Code" level deliberately out of scope by default** — use it only when a complex part really requires it, not as a standard next level to fill for every area/component.
-- **Cross-area levels not created** (C1, C2, use cases, sequences, data, integrations, security, deployment): with one area and no routes or database yet, they would only repeat [01-overview.md](../01-overview.md). Create each when it has content of its own; C2 is the first candidate, once there is more than one container.
+- **Cross-area levels not created** (C1, C2, use cases, sequences, data, integrations, security, deployment): with one area and no routes yet, they would only repeat [01-overview.md](../01-overview.md). Create each when it has content of its own; C2 is the first candidate, when the service grows beyond one application and one database.
