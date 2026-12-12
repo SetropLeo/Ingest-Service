@@ -6,7 +6,7 @@
 
 The service is a single NestJS application. Its code needs a rule for where things go and which part may depend on which, so that boundaries stay clear as modules are added. NestJS allows any layout: modules can import each other freely, and a `@Global()` module makes its providers available everywhere without an import.
 
-This is the rule for [backend architecture §3](../architecture/c4/backend/architecture.md#3-modules--internal-organization). `src/infrastructure/` exists with the database module; `src/modules/` does not exist yet and appears with the first module that needs it.
+This is the rule for [backend architecture §3](../architecture/c4/backend/architecture.md#3-modules--internal-organization). Both folders exist: `src/infrastructure/` with the database module and `src/modules/` with the health module.
 
 ## Alternatives Considered
 
@@ -34,7 +34,7 @@ The folder is named `infrastructure/` and not `providers/` because in NestJS "pr
 - More import lines than with a global module. This is the price of visible dependencies.
 - The dependency rule is a convention. No lint rule enforces it yet.
 - Explicit imports only document and expose dependencies; they do not enforce them. A third-party library that registers its own global module (`@nestjs/mongoose` registers its core module as `@Global()`, [source](https://github.com/nestjs/mongoose/blob/master/lib/mongoose-core.module.ts)) can be injected without an import, so for such a technology the import documents the dependency rather than enforcing it.
-- `src/infrastructure/` exists (`database/`). `src/modules/` does not exist yet, and no application module exists.
+- Both folders exist: `src/infrastructure/database/` and `src/modules/health/`. `HealthModule` imports `DatabaseModule` explicitly.
 
 ## Open Items
 

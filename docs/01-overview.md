@@ -6,7 +6,7 @@
 
 The Ingest Service is the entry point for patient events sent by external systems (such as health record systems and monitoring devices). It accepts them over HTTP, processes them and stores the result in MongoDB so that the rest of a platform can rely on it. The data is clinical: an event must not be silently lost or counted twice, which is what the design has to guarantee.
 
-**Current state:** a NestJS application that runs in Docker next to a MongoDB container and connects to it. It has no application modules, no routes and no tests, and stores nothing.
+**Current state:** a NestJS application that runs in Docker next to a MongoDB container and connects to it. Its only routes are `GET /v1/livez` and `GET /v1/healthz`. It stores nothing yet. Tests use mocks, with no database.
 
 ## 2. Areas/Modules
 
@@ -34,6 +34,7 @@ There are no roles. Authentication and authorization are out of scope: callers a
 |---|---|
 | 2026-12-12 | Project initialised: empty NestJS application on Node 24, run with Docker. ADRs 0001 and 0002 accepted |
 | 2026-12-12 | Database step: MongoDB in Compose, connection module in the application. ADR 0003 accepted |
+| 2026-12-12 | Health check step: `GET /v1/livez`, `GET /v1/healthz`, a Compose health check and the first tests, with mocks |
 
 ## 5. Relationship Between Areas
 
@@ -41,7 +42,7 @@ The backend is the only area. Dashed elements are planned, not implemented. The 
 
 ```mermaid
 flowchart TD
-    Senders((External senders)) -.->|HTTP, no routes yet| Backend[Backend]
+    Senders((External senders)) -.->|HTTP, only livez and healthz| Backend[Backend]
     Backend -->|connection only| Mongo[[MongoDB]]
 ```
 
@@ -49,7 +50,7 @@ flowchart TD
 
 | Document | When |
 |---|---|
-| `architecture/c4/backend/practice/` | With the first code that sets patterns worth recording. Not created yet |
+| `architecture/c4/backend/practice/` | Not created: with one small module there is no pattern to record yet, and a guide written now would describe a single example |
 | `architecture/c4/c1-system-context.md`, `c2-containers.md` and the other levels listed in [architecture/README.md §2](architecture/README.md#2-the-levels) | Not created. With one application container and one database container, they would add little until the service has more to show |
 
 ## 7. Open Items

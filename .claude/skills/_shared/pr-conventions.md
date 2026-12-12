@@ -64,13 +64,13 @@ No reviewers are assigned automatically. Do not pass `--reviewer` unless the use
 
 ## Validation before committing
 
-Run these commands before committing. The test command is not defined yet.
+Run these commands before committing.
 
 - Build: `npm run build`
 - Lint: `npm run lint`
-- Test: `{{TEST_COMMAND}}`
+- Test: `npm test`
 
-If a command is not defined yet, say so in the PR and describe the manual check performed.
+If a command cannot be run, say so in the PR and describe the manual check performed.
 
 ## Continuous integration
 

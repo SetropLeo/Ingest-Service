@@ -63,7 +63,7 @@ Market, benchmark and technical studies done without any commitment to becoming 
 
 ### 2.7 Practice Guides per Area (`architecture/c4/<area>/practice/`)
 
-"How to write code", not "what we decided and why" (that is the `architecture.md` in §2.1, the sibling of each `practice/`). Each has its own `README.md` route map. None exists yet: the backend has no code to describe.
+"How to write code", not "what we decided and why" (that is the `architecture.md` in §2.1, the sibling of each `practice/`). Each has its own `README.md` route map. None exists yet: the backend has one small module, too little to set patterns.
 
 ## 3. General Conventions
 
