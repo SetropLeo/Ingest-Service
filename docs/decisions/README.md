@@ -8,6 +8,7 @@
 |---|---|---|---|
 | [0001](0001-modular-monolith-infrastructure-and-modules.md) | Organize the code as a modular monolith with `infrastructure/` separate from `modules/` | Accepted | 2026-12-12 |
 | [0002](0002-use-nodejs-24.md) | Use Node.js 24 | Accepted | 2026-12-12 |
+| [0003](0003-mongodb-standalone-without-replica-set.md) | Run MongoDB as a standalone instance, without a replica set | Accepted | 2026-12-12 |
 
 ## When to Open an ADR
 
