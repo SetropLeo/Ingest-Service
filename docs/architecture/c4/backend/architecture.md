@@ -34,7 +34,17 @@ Rules are in [ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-
 
 **Today:** `src/main.ts` creates the application from `AppModule`, applies `configureApp` from `src/app.setup.ts` (URI versioning and shutdown hooks, shared with the tests) and listens on `PORT` (default `3000`). `configureApp` also installs the global `ValidationPipe`. `AppModule` imports `ConfigModule` (global), `HealthModule` and `IngestModule`. Both modules import `DatabaseModule` explicitly. `src/infrastructure/database/`, `src/modules/health/` and `src/modules/ingest/` exist.
 
-`src/modules/ingest/` has one responsibility per file: `events.controller.ts` receives and answers, `ingest.service.ts` converts the event and turns a storage failure into `503`, `events.repository.ts` is the only file that knows Mongoose and handles the repeat of an event, `event-identity.ts` derives the identity of an event from its content, `dto/create-event.dto.ts` holds the validation rules and `schemas/event.schema.ts` the stored shape. `ingest.service.ts` also calls `eventIdentity` to get the `id`.
+`src/modules/ingest/` has one folder per responsibility, with `ingest.module.ts` at the root. Unit specs sit next to the file they test.
+
+| Folder | Responsibility |
+|---|---|
+| `controllers/` | Receives the request and answers. No rules |
+| `dto/` | Validation rules of the request |
+| `services/` | Converts the request into an event, asks for storage and turns a storage failure into `503` |
+| `identity/` | Derives the identity of an event from its content |
+| `repositories/` | The only folder that talks to MongoDB. Stores an event once and counts repeats |
+| `schemas/` | The stored shape |
+| `e2e/` | Tests of the module against a real MongoDB |
 
 ```mermaid
 flowchart TD
@@ -98,16 +108,16 @@ Events are clinical data and are kept out of logs and error answers ([ADR 0008](
 | Spec | Covers |
 |---|---|
 | `src/modules/health/health.controller.spec.ts` | `GET /v1/livez` returns `200` while the mocked ping is down, without calling it; `GET /v1/healthz` returns `200` when the ping is up and `503` when it is down. `MongooseHealthIndicator` is mocked |
-| `src/modules/ingest/event-identity.spec.ts` | The identity is a SHA-256 hex digest. It is the same when only the key order, the time zone or the notation of `ts` differ. It differs for any other change, including digits of `ts` below the millisecond and the order of an array. Deeply nested data does not throw |
-| `src/modules/ingest/events.controller.spec.ts` | `202` with the `id` (a 64-character hash) on both addresses; the same `id` for the same event sent again and another `id` for another event; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
+| `src/modules/ingest/identity/event-identity.spec.ts` | The identity is a SHA-256 hex digest. It is the same when only the key order, the time zone or the notation of `ts` differ. It differs for any other change, including digits of `ts` below the millisecond and the order of an array. Deeply nested data does not throw |
+| `src/modules/ingest/controllers/events.controller.spec.ts` | `202` with the `id` (a 64-character hash) on both addresses; the same `id` for the same event sent again and another `id` for another event; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
 
 In the event tests the repository is mocked and returns or throws.
 
-`npm run test:e2e` runs `src/modules/ingest/events.e2e-spec.ts` (excluded from the build) against a real MongoDB. It needs the Compose `mongo`, uses a database of its own per run, dropped at the end, and reads `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`).
+`npm run test:e2e` runs `src/modules/ingest/e2e/duplicate-events.e2e-spec.ts` (excluded from the build) against a real MongoDB. It needs the Compose `mongo`, uses a database of its own per run, dropped at the end, and reads `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`).
 
 | Spec | Covers |
 |---|---|
-| `src/modules/ingest/events.e2e-spec.ts` | 50 simultaneous sends give 50 `202`, one `id`, one document and `duplicates: 49`; the first arrival is left untouched by a repeat; a different notation of the same event is one document; a different `patientId`, `type`, `ts`, `data` or array order, or a difference below the millisecond, gives separate documents. The failure of the `duplicates` update is not covered |
+| `src/modules/ingest/e2e/duplicate-events.e2e-spec.ts` | 50 simultaneous sends give 50 `202`, one `id`, one document and `duplicates: 49`; the first arrival is left untouched by a repeat; a different notation of the same event is one document; a different `patientId`, `type`, `ts`, `data` or array order, or a difference below the millisecond, gives separate documents. The failure of the `duplicates` update is not covered |
 
 Why mocks elsewhere, and what they leave unproven: [ADR 0009](../../../decisions/0009-test-with-mocks.md); why duplicates are the exception: [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md). The other checks are `npm run build` and `npm run lint`.
 
