@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { DatabaseModule } from '../../infrastructure/database/database.module.js';
 import { ExternalSystemModule } from '../../infrastructure/external-system/external-system.module.js';
+import { OperationsController } from './operations/operations.controller.js';
+import { OperationsService } from './operations/operations.service.js';
+import { EventStatistics } from './storage/event-statistics.js';
 import { EventsController } from './ingestion/events.controller.js';
 import { EventFailures } from './storage/event-failures.js';
 import { EventQueue } from './storage/event-queue.js';
@@ -21,7 +24,7 @@ import { Event, EventSchema } from './storage/event.schema.js';
     ExternalSystemModule,
     MongooseModule.forFeature([{ name: Event.name, schema: EventSchema }]),
   ],
-  controllers: [EventsController],
+  controllers: [EventsController, OperationsController],
   providers: [
     IngestService,
     EventsRepository,
@@ -29,6 +32,8 @@ import { Event, EventSchema } from './storage/event.schema.js';
     EventRecovery,
     EventResults,
     EventFailures,
+    EventStatistics,
+    OperationsService,
     FailureHandler,
     EventProcessor,
     EventSelector,
