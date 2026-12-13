@@ -67,7 +67,7 @@ describe('event processing (real MongoDB)', () => {
     request(app.getHttpServer())
       .post('/events')
       .send({
-        patientId: 'p1',
+        patientId: `p${number}`,
         type: 'heart-rate',
         data: { number },
         ts: new Date(Date.UTC(2026, 11, 12, 10, 0, number)).toISOString(),

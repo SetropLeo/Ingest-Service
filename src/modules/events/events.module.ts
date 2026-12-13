@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { DatabaseModule } from '../../infrastructure/database/database.module.js';
 import { ExternalSystemModule } from '../../infrastructure/external-system/external-system.module.js';
 import { EventsController } from './ingestion/events.controller.js';
+import { EventQueue } from './storage/event-queue.js';
 import { EventsRepository } from './storage/events.repository.js';
 import { IngestService } from './ingestion/ingest.service.js';
 import { EventProcessor } from './processing/event-processor.js';
@@ -16,6 +17,12 @@ import { Event, EventSchema } from './storage/event.schema.js';
     MongooseModule.forFeature([{ name: Event.name, schema: EventSchema }]),
   ],
   controllers: [EventsController],
-  providers: [IngestService, EventsRepository, EventProcessor, EventWorker],
+  providers: [
+    IngestService,
+    EventsRepository,
+    EventQueue,
+    EventProcessor,
+    EventWorker,
+  ],
 })
 export class EventsModule {}

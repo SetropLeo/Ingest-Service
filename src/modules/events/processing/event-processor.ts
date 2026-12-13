@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
 import { describeError } from '../../../infrastructure/logging/describe-error.js';
-import { EventsRepository } from '../storage/events.repository.js';
+import { EventQueue } from '../storage/event-queue.js';
 import { Event } from '../storage/event.schema.js';
 
 @Injectable()
@@ -10,7 +10,7 @@ export class EventProcessor {
 
   constructor(
     private readonly externalSystem: ExternalSystem,
-    private readonly repository: EventsRepository,
+    private readonly queue: EventQueue,
   ) {}
 
   /**
@@ -29,7 +29,7 @@ export class EventProcessor {
         data: event.data,
         ts: event.ts,
       });
-      await this.repository.complete(event._id, outcome);
+      await this.queue.complete(event._id, outcome);
     } catch (error) {
       this.logger.error(
         `Failed to process event ${event._id}: ${describeError(error)}`,

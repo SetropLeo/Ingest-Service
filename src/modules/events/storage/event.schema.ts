@@ -55,4 +55,19 @@ export type NewEvent = Pick<
 export const EventSchema = SchemaFactory.createForClass(Event);
 
 // Lets a worker find the oldest pending event without reading the collection.
-EventSchema.index({ status: 1, ts: 1 });
+EventSchema.index({ status: 1, ts: 1 }, { name: 'status_and_ts' });
+
+/**
+ * Lets only one event of a patient be `processing`: MongoDB refuses a second one
+ * with a duplicate key error, even from another instance.
+ */
+export const ONE_PROCESSING_EVENT_PER_PATIENT_INDEX =
+  'one_processing_event_per_patient';
+EventSchema.index(
+  { patientId: 1 },
+  {
+    name: ONE_PROCESSING_EVENT_PER_PATIENT_INDEX,
+    unique: true,
+    partialFilterExpression: { status: 'processing' },
+  },
+);

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { describeError } from '../../../infrastructure/logging/describe-error.js';
-import { EventsRepository } from '../storage/events.repository.js';
+import { EventQueue } from '../storage/event-queue.js';
 import { Event } from '../storage/event.schema.js';
 import { EventProcessor } from './event-processor.js';
 
@@ -20,7 +20,7 @@ export class EventWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private stopped = false;
 
   constructor(
-    private readonly repository: EventsRepository,
+    private readonly queue: EventQueue,
     private readonly processor: EventProcessor,
     config: ConfigService,
   ) {
@@ -67,7 +67,7 @@ export class EventWorker implements OnApplicationBootstrap, OnModuleDestroy {
   /** Returns `null` when nothing is pending or the database failed. */
   private async takeNextEvent(): Promise<Event | null> {
     try {
-      return await this.repository.takeNext();
+      return await this.queue.takeNext();
     } catch (error) {
       // A take cut off by the shutdown is expected, so it is not logged.
       if (!this.stopped) {

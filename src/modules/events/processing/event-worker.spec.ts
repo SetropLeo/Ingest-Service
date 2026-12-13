@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { EventsRepository } from '../storage/events.repository.js';
+import { EventQueue } from '../storage/event-queue.js';
 import { Event } from '../storage/event.schema.js';
 import { EventProcessor } from './event-processor.js';
 import { EventWorker } from './event-worker.js';
@@ -23,7 +23,7 @@ function eventNumber(number: number): Event {
 }
 
 describe('EventWorker', () => {
-  const repository = { takeNext: vi.fn(), complete: vi.fn() };
+  const queue = { takeNext: vi.fn(), complete: vi.fn() };
   const externalSystem = { process: vi.fn() };
   const logError = vi.spyOn(Logger.prototype, 'error');
   let finishCall: Array<() => void>;
@@ -39,11 +39,11 @@ describe('EventWorker', () => {
     };
     const processor = new EventProcessor(
       externalSystem as unknown as ExternalSystem,
-      repository as unknown as EventsRepository,
+      queue as unknown as EventQueue,
     );
 
     return new EventWorker(
-      repository as unknown as EventsRepository,
+      queue as unknown as EventQueue,
       processor,
       config as unknown as ConfigService,
     );
@@ -52,7 +52,7 @@ describe('EventWorker', () => {
   /** The queue always has another event. */
   function fillQueue(): void {
     let taken = 0;
-    repository.takeNext.mockImplementation(async () => eventNumber(++taken));
+    queue.takeNext.mockImplementation(async () => eventNumber(++taken));
   }
 
   /** Lets the loop run until it has to wait for a timer or a call. */
@@ -87,7 +87,7 @@ describe('EventWorker', () => {
     await settle();
 
     expect(externalSystem.process).toHaveBeenCalledTimes(3);
-    expect(repository.takeNext).toHaveBeenCalledTimes(3);
+    expect(queue.takeNext).toHaveBeenCalledTimes(3);
 
     finishCall[0]();
     await settle();
@@ -106,15 +106,15 @@ describe('EventWorker', () => {
   });
 
   it('waits the poll interval when no event is pending', async () => {
-    repository.takeNext.mockResolvedValue(null);
+    queue.takeNext.mockResolvedValue(null);
     worker = createWorker(2);
 
     worker.onApplicationBootstrap();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL - 1);
-    expect(repository.takeNext).toHaveBeenCalledTimes(1);
+    expect(queue.takeNext).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(repository.takeNext).toHaveBeenCalledTimes(2);
+    expect(queue.takeNext).toHaveBeenCalledTimes(2);
   });
 
   it('keeps going after a database error, logging only its name and code', async () => {
@@ -124,7 +124,7 @@ describe('EventWorker', () => {
         name: 'MongoNetworkError',
       },
     );
-    repository.takeNext
+    queue.takeNext
       .mockRejectedValueOnce(databaseError)
       .mockResolvedValueOnce(eventNumber(1))
       .mockResolvedValue(null);
@@ -152,11 +152,11 @@ describe('EventWorker', () => {
     await settle();
 
     expect(calledEventIds()).toEqual(['event-1', 'event-2']);
-    expect(repository.complete).not.toHaveBeenCalled();
+    expect(queue.complete).not.toHaveBeenCalled();
   });
 
   it('stops taking events at shutdown while it waits for new ones', async () => {
-    repository.takeNext.mockResolvedValue(null);
+    queue.takeNext.mockResolvedValue(null);
     worker = createWorker(2);
 
     worker.onApplicationBootstrap();
@@ -164,12 +164,12 @@ describe('EventWorker', () => {
     worker.onModuleDestroy();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
 
-    expect(repository.takeNext).toHaveBeenCalledTimes(1);
+    expect(queue.takeNext).toHaveBeenCalledTimes(1);
   });
 
   it('does not log a take that fails because of the shutdown', async () => {
     let failTake: (error: Error) => void = () => undefined;
-    repository.takeNext.mockImplementation(
+    queue.takeNext.mockImplementation(
       () => new Promise((_resolve, reject) => (failTake = reject)),
     );
     worker = createWorker(2);
@@ -193,6 +193,6 @@ describe('EventWorker', () => {
     finishCall[0]();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
 
-    expect(repository.takeNext).toHaveBeenCalledTimes(1);
+    expect(queue.takeNext).toHaveBeenCalledTimes(1);
   });
 });
