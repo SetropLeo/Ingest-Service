@@ -71,15 +71,19 @@ Every accepted event is then processed in the background. The `events` collectio
 ```text
 pending ──► processing ──► processed
  (stored)   (a worker took it)  (answer saved)
+               │
+               └─ after the last failed attempt ──► failed
 ```
 
 | Field | Meaning |
 |---|---|
-| `status` | `pending` when stored, `processing` once a worker took it, `processed` when the answer is saved. A repeated send never changes it |
+| `status` | `pending` when stored, `processing` once a worker took it, `processed` when the answer is saved, `failed` when every attempt failed. A repeated send never changes it |
 | `startedAt` | When a worker took the event. After a recovery, when it was taken the last time |
-| `attempts` | Times a worker took the event. `2` or more means an earlier worker did not finish |
+| `attempts` | Times a worker took the event, including attempts that failed and workers that died. Back to `0` by a retry |
 | `leaseExpiresAt` | Until when the worker that took the event owns it |
 | `leaseToken` | Unique code of that ownership. Only the worker that holds it can record the result |
+| `lastError` | Name of the error of the last failed attempt, never its message. Cleared by a retry |
+| `failedAt` | When the event was marked `failed` |
 | `processedAt` | When the processing finished |
 | `outcome` | What the external system answered |
 | `outOfOrder` | Saved with the outcome: `true` when a newer event (larger `ts`) of the same patient had already been processed, `false` otherwise. Events not yet processed do not have it |
@@ -90,14 +94,15 @@ Indexes of the `events` collection, all created by the application:
 
 | Name | Keys | Used for |
 |---|---|---|
-| `one_processing_event_per_patient` | `patientId`, unique, only where `status` is `processing` | One event at a time per patient |
+| `one_busy_event_per_patient` | `patientId`, unique, only where `status` is `processing` or `failed` | One event at a time per patient, and a failed event holds its patient |
 | `patient_status_ts_id` | `patientId`, `status`, `ts`, `_id` | The earliest pending event of a patient, and the latest processed one |
 | `pending_by_patient_and_arrival` | `patientId`, `receivedAt`, only where `status` is `pending` | Listing the patients that have waited long enough |
-| `processing_by_lease_expiry` | `leaseExpiresAt`, only where `status` is `processing` | Finding events whose worker died |
+| `processing_by_lease_expiry` | `leaseExpiresAt`, only where `status` is `processing` | Finding events whose worker died, or whose retry is due |
+| `pending_by_arrival` | `receivedAt`, only where `status` is `pending` | The statistics: counting the pending events and finding the oldest |
 
-An index of an earlier version, `status_1_ts_1`, is no longer used and is not dropped by the application. To remove it from an existing database, run `db.events.dropIndex('status_1_ts_1')`, or `docker compose down -v` to clear local data. A database that already has two events of one patient in `processing` cannot get the unique index, and the application does not start.
+Indexes of earlier versions, `status_1_ts_1` and `one_processing_event_per_patient`, are no longer used and are not dropped by the application. To remove them from an existing database, run `db.events.dropIndex('status_1_ts_1')` and `db.events.dropIndex('one_processing_event_per_patient')`, or `docker compose down -v` to clear local data. A database that already has two events of one patient in `processing` cannot get the unique index, and the application does not start.
 
-The worker keeps up to `WORKER_CONCURRENCY` events running at once and takes the next one as soon as a slot is free, without waiting for the others. With nothing pending it waits `WORKER_POLL_INTERVAL_MS` before looking again. The external system is simulated: it waits `EXTERNAL_SYSTEM_DELAY_MS` (5 s) and answers `{"result":"ok"}`. Each call carries the id of the event.
+The worker keeps up to `WORKER_CONCURRENCY` events running at once and takes the next one as soon as a slot is free, without waiting for the others. With nothing pending it waits `WORKER_POLL_INTERVAL_MS` before looking again. The external system is simulated: it waits `EXTERNAL_SYSTEM_DELAY_MS` (5 s) and answers `{"result":"ok"}`. With `EXTERNAL_SYSTEM_FAILURE_RATE` above `0` (a number from `0` to `1`), that share of the calls fails after the delay, to provoke failures. Each call carries the id of the event.
 
 With 5 s per event, 200 at once is a capacity of `200 * 60 / 5 = 2400` events per minute, against the 1000 per minute expected. The 5 s is waiting, not computing, so one Node process holds 200 of them easily. To run more, raise `WORKER_CONCURRENCY` or start more instances.
 
@@ -109,7 +114,7 @@ Why the queue is in MongoDB and not in a broker: a broker needs a second write p
 
 The events of one patient are processed one at a time, in the order of `ts` (ties are broken by the event `id`). Different patients run in parallel.
 
-- One at a time: the unique index above lets MongoDB refuse a second event of the same patient in `processing` (duplicate key error 11000). A worker treats that error as "patient busy" and moves on to another patient. No lock lives in memory, so it holds across instances.
+- One at a time: the unique index above lets MongoDB refuse a second event of the same patient in `processing` or `failed` (duplicate key error 11000). A worker treats that error as "patient busy" and moves on to another patient. No lock lives in memory, so it holds across instances.
 - In order: a worker lists patients that are free and have a pending event that arrived at least `ORDERING_WINDOW_MS` ago, then takes the earliest pending event (`ts`, then `id`) of one of them. It takes the earliest even if that one has not waited the full window, as long as another event of the patient has. A later event never goes first because only it finished waiting. One search lists up to 100 patients, which are used one by one before searching again, and each take checks again in the database. Taking is therefore fast with a very large backlog: with 50,000 pending events of one patient, measured at about 400 takes per second per instance.
 - Late events: an event waits `ORDERING_WINDOW_MS` (default 2 seconds) after it is received before it can start. An event that arrives later than its predecessors by less than the window is put in order. An event that arrives after a newer one of the same patient was processed is still processed, right away, and saved with `outOfOrder: true`. The flag is computed when the event finishes and saved in the same write as the outcome, so it cannot be lost between two writes.
 
@@ -129,7 +134,7 @@ A worker owns an event through a lease: taking it writes `leaseExpiresAt` (now p
 | A worker dies (`SIGKILL`, out of memory, power loss) | Its events stay in `processing`, so the patient stays busy and no later event of the patient goes first. When the lease expires, any worker takes the event over in one atomic update that replaces the token. Expired leases are tried before pending events. After a hard kill, the affected patients wait up to `LEASE_DURATION_MS` (30 s) |
 | A worker comes back after its lease was taken over | Its result is refused: the update matches the event only with its own token. The warning log names the event id. The event is not changed |
 | Two workers try to take over the same event | One update wins. The other gets nothing |
-| The external call fails or takes longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` (15 s, cancelled with an abort signal) | There is no retry yet: the event stays in `processing`, and is taken again when its lease expires, with no limit on attempts and no `failed` status |
+| The external call fails or takes longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` (15 s, cancelled with an abort signal) | The event is retried later, see Failures and retries |
 | `SIGTERM` (deploy, `docker compose stop`) | The worker stops taking events and waits up to 10 s for the running ones to record their results, before the database connection closes. Events still running after 10 s are left to their lease. Compose gives the container 15 s (`stop_grace_period`) |
 | The process dies inside the container | `restart: unless-stopped` starts the container again. It does not restart a container stopped by hand, including `docker kill` and `docker compose stop` |
 
@@ -137,9 +142,49 @@ What is guaranteed: the external call happens at least once, and the result is r
 
 Current limitations:
 
-- A failed call to the external system is not retried on purpose and there is no `failed` status. It waits for its lease, up to 30 s, and runs again.
 - A patient whose worker died waits up to 30 s. A shorter lease makes it more likely to take an event from a worker that is only slow.
 - Data stored by an earlier version has no `status`, or no lease while `processing`, so it is never processed or recovered. To clear local data, run `docker compose down -v`.
+
+#### Failures and retries
+
+When the call to the external system fails, times out, or its answer cannot be recorded, the event stays `processing`, so its patient stays busy and the order holds. The worker saves the error name in `lastError` and sets the lease to expire when the next attempt is due, then frees its slot. The same recovery that handles dead workers takes the event again then. There is no second mechanism.
+
+The wait is `RETRY_DELAY_MS` (5 s), doubled at each attempt, up to 5 minutes: 5 s, 10 s, 20 s, 40 s, 80 s, 160 s, then 300 s. After `MAX_ATTEMPTS` (10) attempts, about 20 minutes in all, the event becomes `failed`, with `failedAt`, and an error is logged with its id. There is no random jitter, because the worker slots already limit how many retries run together.
+
+A `failed` event holds its patient: the unique index covers `failed` as well, so the later events of that patient stay `pending` until someone acts. This is on purpose. The result for a patient depends on the sequence, and skipping an event would leave a wrong state without anyone noticing, while a stopped patient is visible. Other patients are not affected.
+
+Two routes are for the people who run the service. They exist only under `/v1`.
+
+`GET /v1/events/stats` counts the events and gives the age of the oldest pending one, in seconds (`null` when none is pending). If that age only grows, the service is not keeping up. The answer has no patient data.
+
+```bash
+curl http://localhost:3000/v1/events/stats
+```
+
+```text
+{"pending":12,"processing":3,"failed":1,"oldestPendingAgeSeconds":4}
+```
+
+`processed` events are not counted, because there are more every day and counting them would take longer than the 1 s the database operations are allowed. Each count reads one small partial index. Counting `pending` takes about 100 ms per 160,000 pending events, so a backlog of more than about a million would break the route.
+
+`POST /v1/events/:id/retry` puts a `failed` event back to `pending` in one atomic update, with `attempts` back to `0` and the error cleared. The patient is free again and its earliest pending event goes first.
+
+```bash
+curl -i -X POST http://localhost:3000/v1/events/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/retry
+```
+
+| Response | When |
+|---|---|
+| `202` with `{"id":"..."}` | The event was `failed` and is `pending` again |
+| `404` | There is no event with that id |
+| `409` | The event is not `failed` |
+
+Limits:
+
+- A crash counts as an attempt, so an event that kills the process every time ends `failed` instead of killing it forever. An event taken again with more attempts than `MAX_ATTEMPTS` is marked `failed` without calling the external system.
+- An outage of the external system longer than about 20 minutes makes the current event of every patient that tried during it `failed`. A failed event holds its patient, so the later events stay `pending`. Each blocked patient needs one `retry`, and then its next events run by themselves.
+- The routes have no authentication. Anyone who can reach the service can call them.
+- If the write that schedules a retry fails, the event keeps its lease and is taken again when it expires, up to `LEASE_DURATION_MS` later.
 
 ### Duplicates
 
@@ -185,6 +230,8 @@ npm test
 | External system | The simulated system: it answers after the delay and is cancelled by its signal |
 | Worker | The concurrency limit, waiting for the running events at shutdown up to a limit, taking the next event without waiting, surviving a database error or a failing event, stopping at shutdown |
 | Leases and timeout | A recovered event is tried first, a result is refused after a lost lease, the call timeout is told from other failures |
+| Failures | The wait between attempts (doubling, capped at 5 minutes), the choice between a retry and `failed`, an event taken too many times after crashes, the error name saved without its message, and the simulated failure rate |
+| Operations routes | `GET /v1/events/stats` and `POST /v1/events/:id/retry` answer `200`, `202`, `404` and `409`, only under `/v1` and without patient data |
 | Ordering | The next patient is chosen from a list used one by one, with a check at every take, moving on when a patient is busy. A take handles a busy patient. When an event counts as out of order |
 
 ```bash
@@ -200,6 +247,7 @@ These tests run the application against a real MongoDB, in a database of their o
 | Processing, with a fake external system | The indexes exist once the application is up. An event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`. `POST` answers fast while every slot is busy. Two instances on one database call the external system once per event |
 | Ordering, with a small `ORDERING_WINDOW_MS` | Shuffled events of one patient are processed in `ts` order. Three instances never run two events of a patient together. Different patients run together while one has a backlog. A late event is processed and flagged. A tie of `ts` is broken by the id. The earliest event goes first even when only a newer one finished waiting |
 | Recovery | An abandoned event is processed with `attempts: 2`. A valid lease is not taken. A worker that lost its lease cannot record its result. Two instances racing for an abandoned event call the system once. A later event does not pass an abandoned one. Closing the application leaves no event in `processing` |
+| Failures, with a small `RETRY_DELAY_MS` and `MAX_ATTEMPTS` | A temporary failure ends `processed` after a retry. A permanent one ends `failed` with only the error name, the next events of that patient wait and another patient goes on. `retry` puts it back and the queue of the patient runs in order. `404` and `409`. An event taken too many times after crashes is failed without a call. The unique index refuses a `processing` event next to a `failed` one |
 
 ## Configuration
 
@@ -212,6 +260,9 @@ The application reads these variables from the environment and from a `.env` fil
 | `WORKER_CONCURRENCY` | No | `200` | Events processed at the same time, per instance |
 | `WORKER_POLL_INTERVAL_MS` | No | `500` | Wait before looking again when no event is pending |
 | `EXTERNAL_SYSTEM_DELAY_MS` | No | `5000` | Duration of the simulated call to the external system |
+| `RETRY_DELAY_MS` | No | `5000` | Wait before the second attempt of a failed event. It doubles at each attempt, up to 5 minutes |
+| `MAX_ATTEMPTS` | No | `10` | Attempts before an event is `failed`. Each time a worker takes it counts, crashes included |
+| `EXTERNAL_SYSTEM_FAILURE_RATE` | No | `0` | Share of the simulated calls that fail, from `0` to `1`, to provoke failures |
 | `ORDERING_WINDOW_MS` | No | `2000` | Time an event waits after it is received, so one that arrives late can still be put in order. `0` or more |
 | `LEASE_DURATION_MS` | No | `30000` | How long a worker owns an event it took. Must be longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` |
 | `EXTERNAL_SYSTEM_TIMEOUT_MS` | No | `15000` | Longest wait for the external system before the call is cancelled |
