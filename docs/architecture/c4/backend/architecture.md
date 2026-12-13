@@ -2,13 +2,13 @@
 
 > Deep architecture of the only area of the Ingest Service. Part of [01-overview.md](../../../01-overview.md). Decisions behind it: [ADRs](../../../decisions/README.md).
 
-**State of this document.** Today the backend accepts events, stores them in MongoDB and processes them in the background with a worker inside the application, and exposes `GET /v1/livez` and `GET /v1/healthz`. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The `events` collection is also the queue ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). `npm test` uses mocks, no database; the duplicate and processing tests that need a real database use a real MongoDB. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
+**State of this document.** Today the backend accepts events, stores them in MongoDB and processes them in the background with a worker inside the application, and exposes `GET /v1/livez` and `GET /v1/healthz`. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The `events` collection is also the queue ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). `npm test` uses mocks, no database; the duplicate, processing and ordering tests that need a real database use a real MongoDB. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
 
 ## 1. Purpose and Scope
 
 The backend accepts patient events from external systems over HTTP, processes them and stores the result in MongoDB. It is the whole service: there is no other area, no user interface and no authentication ([01-overview.md §3](../../../01-overview.md#3-roles-and-permissions)).
 
-Acceptance, storage and processing exist today ([§5](#5-communication-with-other-areas)). Order per patient and recovery of failed events are not built; the questions are in [§9](#9-open-items).
+Acceptance, storage and processing exist today ([§5](#5-communication-with-other-areas)). Order per patient is built ([ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md)); recovery of failed events is not; the questions are in [§9](#9-open-items).
 
 ## 2. Technology Stack
 
@@ -39,8 +39,8 @@ Rules are in [ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-
 | Folder of `src/modules/events/` | Responsibility |
 |---|---|
 | `ingestion/` | Controller, request validation, identity of the event and the service that stores it and turns a storage failure into `503` |
-| `processing/` | `EventWorker` (takes events and keeps up to `WORKER_CONCURRENCY` running) and `EventProcessor` (one call to the external system and its recording) |
-| `storage/` | The only folder that knows Mongoose: the schema, the indexes and `EventsRepository` (`store`, `takeNext`, `complete`) |
+| `processing/` | `EventWorker` (keeps up to `WORKER_CONCURRENCY` running), `EventSelector` (chooses the next patient and event), `EventProcessor` (one call to the external system and its recording) and `isOutOfOrder` |
+| `storage/` | The only folder that knows Mongoose: the schema, the indexes, `EventsRepository` (`store`) and `EventQueue` (find ready patients, take the earliest event of a patient, find the latest processed, complete) |
 | `e2e/` | Tests of the module against a real MongoDB |
 
 `ingestion/` and `processing/` use `storage/` and do not know each other. `ExternalSystem` is an abstract class in `infrastructure/external-system/`, bound to `SimulatedExternalSystem`, which waits `EXTERNAL_SYSTEM_DELAY_MS` and answers `{ result: 'ok' }`.
@@ -80,8 +80,18 @@ flowchart TD
 | `startedAt` | date | When a worker took the event. Absent while `pending` |
 | `processedAt` | date | When the processing finished. Absent until then |
 | `outcome` | object | What the external system answered. Absent until then |
+| `outOfOrder` | boolean | Saved with `outcome`: a newer event of the patient was already processed. Absent until processed |
 
-The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). Two indexes: the unique one MongoDB keeps on `_id`, which refuses a second copy of an event, and `{ status: 1, ts: 1 }`, which finds the oldest pending event. `EventsRepository` creates them in `onModuleInit` and waits for them, so a failure stops the application ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). Documents stored before the deduplication step have an ObjectId as `_id`, and those stored before `status` existed are never taken by the worker.
+The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). Indexes ([ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md)):
+
+| Index | Purpose |
+|---|---|
+| `_id`, unique (kept by MongoDB) | Refuses a second copy of an event |
+| `one_processing_event_per_patient`: `patientId`, unique, only where `status` is `processing` | One event at a time per patient, across instances |
+| `patient_status_ts_id`: `patientId`, `status`, `ts`, `_id` | Earliest pending event of a patient, latest processed one |
+| `pending_by_patient_and_arrival`: `patientId`, `receivedAt`, only where `status` is `pending` | Lists patients that waited the ordering window, one entry per patient |
+
+The old `{ status, ts }` index is no longer defined and is not dropped by the application. `EventsRepository` creates them in `onModuleInit` and waits for them, so a failure stops the application ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). Documents stored before the deduplication step have an ObjectId as `_id`, and those stored before `status` existed are never taken by the worker.
 
 Three exceptions to "stored as sent":
 
@@ -105,27 +115,27 @@ Versioning is set in `src/app.setup.ts`, which `main.ts` and the tests both call
 
 ### 5.1 Processing
 
-A worker starts with the application (`onApplicationBootstrap`) and runs a loop. When fewer than `WORKER_CONCURRENCY` events are running it takes the next one with one atomic `findOneAndUpdate` (oldest `ts` among `pending`, set `processing` and `startedAt`). With nothing pending it waits `WORKER_POLL_INTERVAL_MS`. A failure to take an event is logged and the loop goes on. At shutdown (`onModuleDestroy`) it stops taking events and does not wait for those running. The processor never rejects: a failed call or a failed recording is logged with the event id and the error name and code ([ADR 0008](../../../decisions/0008-keep-clinical-data-out-of-logs-and-errors.md)), and leaves the event in `processing`.
+A worker starts with the application (`onApplicationBootstrap`) and runs a loop. When fewer than `WORKER_CONCURRENCY` events are running it asks `EventSelector` for the next one. The selector lists up to 100 ready patients (free, with a pending event that waited `ORDERING_WINDOW_MS`), uses them one by one as a hint, and for each asks `EventQueue` for the patient's earliest pending event (`ts`, then `_id`), taken with one atomic `findOneAndUpdate` that sets `processing` and `startedAt`. A duplicate key error from the unique index means the patient is busy, and the next patient is tried. With nothing ready it waits `WORKER_POLL_INTERVAL_MS`. A failure to take an event is logged and the loop goes on. At shutdown (`onModuleDestroy`) it stops taking events and does not wait for those running. The processor never rejects: a failed call or a failed recording is logged with the event id and the error name and code ([ADR 0008](../../../decisions/0008-keep-clinical-data-out-of-logs-and-errors.md)), and leaves the event in `processing`.
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending: stored, 202 sent
-    pending --> processing: worker takes it (atomic)
-    processing --> processed: external system answered, outcome saved
+    pending --> processing: taken if the patient has no event processing (unique index) and one event waited the window
+    processing --> processed: external system answered, outcome and outOfOrder saved
     processing --> processing: call or saving fails, or the process stops (stuck, no recovery yet)
 ```
 
-Reasons, evidence and limits are in [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md). The README describes the behaviour for a user.
+Reasons, evidence and limits are in [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md) and [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md): 12 events per minute per patient at most, 2 s minimum wait, and a late event is flagged `outOfOrder` but does not correct what was processed. The README describes the behaviour for a user.
 
 ## 6. Security
 
-Authentication and authorization are out of scope. The container process runs as the non-root `node` user ([§8](#8-deploy-and-environments)). Configuration comes from environment variables, validated at startup (`PORT`, `MONGODB_URI`, `WORKER_CONCURRENCY`, `WORKER_POLL_INTERVAL_MS`, `EXTERNAL_SYSTEM_DELAY_MS`; defaults and meaning in the [README](../../../../README.md#configuration)); `.env` is git-ignored and `.env.example` has local values. The `mongo` container in Compose has no authentication and is published only on `127.0.0.1:27017`, so it is reachable from the local machine only. That is acceptable for local execution and is not a setup for any shared environment.
+Authentication and authorization are out of scope. The container process runs as the non-root `node` user ([§8](#8-deploy-and-environments)). Configuration comes from environment variables, validated at startup (`PORT`, `MONGODB_URI`, `WORKER_CONCURRENCY`, `WORKER_POLL_INTERVAL_MS`, `EXTERNAL_SYSTEM_DELAY_MS`, `ORDERING_WINDOW_MS`; defaults and meaning in the [README](../../../../README.md#configuration)); `.env` is git-ignored and `.env.example` has local values. The `mongo` container in Compose has no authentication and is published only on `127.0.0.1:27017`, so it is reachable from the local machine only. That is acceptable for local execution and is not a setup for any shared environment.
 
 Events are clinical data and are kept out of logs and error answers ([ADR 0008](../../../decisions/0008-keep-clinical-data-out-of-logs-and-errors.md)). Request bodies are limited to 100 kB, the Express default.
 
 ## 7. Testing
 
-`npm test` runs Vitest. Spec files sit next to the code (`*.spec.ts`) and are excluded from the build. Tests call the routes over HTTP and need no Docker or database. They run in about a second (73 tests). `npm run test:e2e` is separate and runs the tests that need a real MongoDB (duplicates and processing) ([ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md)).
+`npm test` runs Vitest. Spec files sit next to the code (`*.spec.ts`) and are excluded from the build. Tests call the routes over HTTP and need no Docker or database. They run in about a second (93 tests). `npm run test:e2e` is separate and runs the tests that need a real MongoDB (duplicates, processing and ordering) ([ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md)).
 
 | Spec | Covers |
 |---|---|
@@ -133,7 +143,10 @@ Events are clinical data and are kept out of logs and error answers ([ADR 0008](
 | `src/modules/events/ingestion/event-identity.spec.ts` | The identity is a SHA-256 hex digest. It is the same when only the key order, the time zone or the notation of `ts` differ. It differs for any other change, including digits of `ts` below the millisecond and the order of an array. Deeply nested data does not throw |
 | `src/modules/events/ingestion/events.controller.spec.ts` | `202` with the `id` (a 64-character hash) on both addresses; the same `id` for the same event sent again and another `id` for another event; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
 | `src/modules/events/processing/event-worker.spec.ts` | At most `WORKER_CONCURRENCY` events at once; the next event is taken without waiting for the first; the poll wait when nothing is pending; the loop survives a database error and a failing event, and logs only names and codes; it stops at shutdown while waiting for events or for a slot |
-| `src/modules/events/processing/event-processor.spec.ts` | The event is sent with its id and the answer is recorded; a failed call or failed recording does not reject; the log has the id, the error name and code, and nothing else |
+| `src/modules/events/processing/event-selector.spec.ts` | The ready patients are used one by one before searching again; every take checks again in the database; a busy patient is skipped; one search per call |
+| `src/modules/events/storage/event-queue.spec.ts` | A take of a busy patient (duplicate key error) answers `null`; the earliest event is taken even when only a newer one waited; other errors are thrown |
+| `src/modules/events/processing/out-of-order.spec.ts` | An event is out of order only after a newer one of the patient; ties are broken by `_id` |
+| `src/modules/events/processing/event-processor.spec.ts` | The out-of-order flag is saved with the outcome; the event is sent with its id and the answer is recorded; a failed call or failed recording does not reject; the log has the id, the error name and code, and nothing else |
 | `src/infrastructure/config/environment.spec.ts` | Defaults, conversion of numbers and a message that never prints an invalid value |
 | `src/infrastructure/external-system/simulated-external-system.spec.ts` | Answers only after the configured delay |
 
@@ -143,7 +156,8 @@ In these tests the repository and the external system are mocked and return or t
 
 | Spec | Covers |
 |---|---|
-| `src/modules/events/e2e/event-processing.e2e-spec.ts` | With a fake external system: the `{ status, ts }` index exists once the application is up; an event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`; a send is answered fast while every slot is busy; two instances on one database call the external system once per event. Not covered by any automated test: the 1000-events-in-60-s run (measured by hand, in [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)) |
+| `src/modules/events/e2e/patient-ordering.e2e-spec.ts` | With a small `ORDERING_WINDOW_MS`: shuffled events of a patient run in `ts` order; three instances never run two events of a patient together; other patients run while one has a backlog; a late event is processed and flagged; a tie of `ts` is broken by `_id`; the earliest event goes first when only a newer one waited |
+| `src/modules/events/e2e/event-processing.e2e-spec.ts` | With a fake external system: the three indexes exist once the application is up; an event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`; a send is answered fast while every slot is busy; two instances on one database call the external system once per event. Not covered by any automated test: the 1000-events-in-60-s run (measured by hand, in [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)) |
 | `src/modules/events/e2e/duplicate-events.e2e-spec.ts` | 50 simultaneous sends give 50 `202`, one `id`, one document and `duplicates: 49`; the first arrival is left untouched by a repeat; a different notation of the same event is one document; a different `patientId`, `type`, `ts`, `data` or array order, or a difference below the millisecond, gives separate documents. The failure of the `duplicates` update is not covered |
 
 Why mocks elsewhere, and what they leave unproven: [ADR 0009](../../../decisions/0009-test-with-mocks.md); why duplicates are the exception: [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md). The other checks are `npm run build` and `npm run lint`.
@@ -165,10 +179,9 @@ Nest shutdown hooks are enabled in `src/app.setup.ts`, so on `SIGTERM` the appli
 ## 9. Open Items
 
 - **Recovery of stuck events.** An event stays in `processing` after a crash, a failed call or a failed recording. After how long without `processedAt` is it taken again, given that the external system may then receive it twice?
-- **Order per patient.** Events of one patient can run at the same time and finish out of order. Process one patient's events one at a time, or accept it?
-- **Ordering tests.** When ordering is built, do its tests run against a real MongoDB (needs Docker, slower), or are they left out and the risk documented? See [ADR 0009](../../../decisions/0009-test-with-mocks.md) and [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md).
+- **Throughput per patient.** One event at a time at 5 s per call is 12 events per minute per patient, and more instances do not help. Group the events of a patient in one call to the external system? See [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md).
 - **Deeply nested `data`.** `data` nested about 250 levels deep is refused by MongoDB and answered with `503`, so the sender would retry forever, although `400` would be right. 150 levels are accepted. Should the depth be limited with a `400`?
 - **Failure of the `duplicates` update.** The path where that update fails and should lead to `503` is not covered by any check. See [ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md).
-- **Late events.** If an event arrives after a newer one of the same patient was processed, wait a short window before processing, or process it anyway and mark it out of order?
+- **Out-of-order events downstream.** An `outOfOrder` event does not correct what was processed. Is a flag enough, or must the external system be told to correct?
 - **Failed events.** After how many attempts does an event get a `failed` status, and does a permanently failed event block that patient's next events (protects the sequence) or are they skipped (keeps availability, may give a wrong state)?
 - **Shutdown.** The worker does not wait for running events. Wait up to a limit, or rely on recovery?
