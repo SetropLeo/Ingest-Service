@@ -25,8 +25,12 @@ function takenEvent(attempts: number): TakenEvent {
 }
 
 describe('FailureHandler', () => {
-  const failures = { scheduleRetry: vi.fn() };
-  const config = { getOrThrow: () => FIRST_DELAY };
+  const failures = { scheduleRetry: vi.fn(), markFailed: vi.fn() };
+  const MAX_ATTEMPTS = 4;
+  const settings = { RETRY_DELAY_MS: FIRST_DELAY, MAX_ATTEMPTS };
+  const config = {
+    getOrThrow: (name: keyof typeof settings) => settings[name],
+  };
   const handler = new FailureHandler(
     failures as unknown as EventFailures,
     config as unknown as ConfigService,
@@ -40,6 +44,7 @@ describe('FailureHandler', () => {
     logError.mockImplementation(() => undefined);
     logWarning.mockImplementation(() => undefined);
     failures.scheduleRetry.mockResolvedValue(true);
+    failures.markFailed.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -58,6 +63,59 @@ describe('FailureHandler', () => {
       'token-1',
       'ExternalError',
       new Date(NOW.getTime() + FIRST_DELAY),
+    );
+  });
+
+  it('keeps trying until the last attempt', async () => {
+    await handler.handle(takenEvent(MAX_ATTEMPTS - 1), new Error('boom'));
+
+    expect(failures.scheduleRetry).toHaveBeenCalledOnce();
+    expect(failures.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('marks the event as failed after the last attempt, with the error name only', async () => {
+    const error = Object.assign(new Error('failed for patient p-secret-1'), {
+      name: 'ExternalError',
+    });
+
+    await handler.handle(takenEvent(MAX_ATTEMPTS), error);
+
+    expect(failures.markFailed).toHaveBeenCalledWith(
+      'event-1',
+      'token-1',
+      'ExternalError',
+    );
+    expect(failures.scheduleRetry).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(
+      `Event event-1 failed permanently after ${MAX_ATTEMPTS} attempts`,
+    );
+  });
+
+  it('does not log a permanent failure when the lease was lost', async () => {
+    failures.markFailed.mockResolvedValue(false);
+
+    await handler.handle(takenEvent(MAX_ATTEMPTS), new Error('boom'));
+
+    expect(logError).not.toHaveBeenCalledWith(
+      expect.stringContaining('failed permanently'),
+    );
+    expect(logWarning).toHaveBeenCalled();
+  });
+
+  it('tells when an event was taken more times than allowed', () => {
+    expect(handler.hasExceededAttempts(takenEvent(MAX_ATTEMPTS))).toBe(false);
+    expect(handler.hasExceededAttempts(takenEvent(MAX_ATTEMPTS + 1))).toBe(
+      true,
+    );
+  });
+
+  it('marks an event taken too many times as failed, without touching its last error', async () => {
+    await handler.failExceeded(takenEvent(MAX_ATTEMPTS + 1));
+
+    expect(failures.markFailed).toHaveBeenCalledWith(
+      'event-1',
+      'token-1',
+      undefined,
     );
   });
 
@@ -87,7 +145,7 @@ describe('FailureHandler', () => {
     await handler.handle(takenEvent(1), new Error('boom'));
 
     expect(logWarning).toHaveBeenCalledWith(
-      'Retry of event event-1 not scheduled: its lease was lost',
+      'Failure of event event-1 not recorded: its lease was lost',
     );
   });
 
@@ -99,7 +157,7 @@ describe('FailureHandler', () => {
     ).resolves.toBeUndefined();
 
     expect(logError).toHaveBeenCalledWith(
-      'Failed to schedule the retry of event event-1: Error (code: none)',
+      'Failed to record the failure of event event-1: Error (code: none)',
     );
   });
 });

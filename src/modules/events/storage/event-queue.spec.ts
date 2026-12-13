@@ -25,6 +25,8 @@ describe('EventQueue', () => {
     findOne: vi.fn(),
     findOneAndUpdate: vi.fn(),
     exists: vi.fn(),
+    find: vi.fn(),
+    aggregate: vi.fn(),
   };
   const queue = new EventQueue(model as unknown as Model<Event>);
   const duplicateKeyError = Object.assign(new Error('E11000'), { code: 11000 });
@@ -34,6 +36,27 @@ describe('EventQueue', () => {
     model.findOne.mockReturnValue(query({ _id: 'event-1' }));
     model.exists.mockResolvedValue({ _id: 'event-1' });
     model.findOneAndUpdate.mockReturnValue(query({ _id: 'event-1' }));
+  });
+
+  describe('findReadyPatients', () => {
+    it('leaves out the patients with an event processing or failed', async () => {
+      model.find.mockReturnValue(
+        query([{ patientId: 'p-processing' }, { patientId: 'p-failed' }]),
+      );
+      model.aggregate.mockResolvedValue([{ _id: 'p1' }]);
+
+      const patients = await queue.findReadyPatients(ARRIVED_BEFORE, 10);
+
+      expect(model.find).toHaveBeenCalledWith({
+        status: { $in: ['processing', 'failed'] },
+      });
+      const [pipeline] = model.aggregate.mock.calls[0];
+      expect(pipeline[0].$match.patientId.$nin).toEqual([
+        'p-processing',
+        'p-failed',
+      ]);
+      expect(patients).toEqual(['p1']);
+    });
   });
 
   describe('takeEarliestOf', () => {

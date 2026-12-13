@@ -63,6 +63,12 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1)
   RETRY_DELAY_MS: number = 5000;
+
+  /** Attempts before an event is marked as `failed`. Each time a worker takes it counts, crashes included. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  MAX_ATTEMPTS: number = 10;
 }
 
 /**

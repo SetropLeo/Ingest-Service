@@ -27,7 +27,11 @@ describe('EventProcessor', () => {
   const TIMEOUT = 50;
   const config = { getOrThrow: () => TIMEOUT };
   const results = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
-  const failureHandler = { handle: vi.fn() };
+  const failureHandler = {
+    handle: vi.fn(),
+    hasExceededAttempts: vi.fn(),
+    failExceeded: vi.fn(),
+  };
   const processor = new EventProcessor(
     externalSystem as unknown as ExternalSystem,
     results as unknown as EventResults,
@@ -44,6 +48,8 @@ describe('EventProcessor', () => {
     results.complete.mockResolvedValue(true);
     results.findLatestProcessedOf.mockResolvedValue(null);
     failureHandler.handle.mockResolvedValue(undefined);
+    failureHandler.failExceeded.mockResolvedValue(undefined);
+    failureHandler.hasExceededAttempts.mockReturnValue(false);
   });
 
   it('sends the event with its id and records the answer', async () => {
@@ -134,6 +140,16 @@ describe('EventProcessor', () => {
     await processor.process(event);
 
     expect(failureHandler.handle).toHaveBeenCalledWith(event, cancelled);
+  });
+
+  it('gives the event up, without calling the external system, when it was taken too many times', async () => {
+    failureHandler.hasExceededAttempts.mockReturnValue(true);
+
+    await processor.process(event);
+
+    expect(failureHandler.failExceeded).toHaveBeenCalledWith(event);
+    expect(externalSystem.process).not.toHaveBeenCalled();
+    expect(results.complete).not.toHaveBeenCalled();
   });
 
   it('warns, without failing, when the lease was lost and the result is refused', async () => {

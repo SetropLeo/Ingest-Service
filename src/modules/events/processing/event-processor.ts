@@ -26,12 +26,18 @@ export class EventProcessor {
    * Sends one taken event to the external system and records the answer. The
    * call is cancelled after `EXTERNAL_SYSTEM_TIMEOUT_MS`. It never rejects, so
    * one failing event cannot affect the others. A failure goes to the failure
-   * handler, which schedules the next attempt. An answer is refused, with a
-   * warning, when the lease was lost in the meantime.
+   * handler, which schedules the next attempt or gives the event up. An event
+   * taken more times than allowed is given up without calling the system. An
+   * answer is refused, with a warning, when the lease was lost in the meantime.
    *
    * @param event - Event already marked as `processing`, with its lease.
    */
   async process(event: TakenEvent): Promise<void> {
+    if (this.failureHandler.hasExceededAttempts(event)) {
+      await this.failureHandler.failExceeded(event);
+      return;
+    }
+
     const timeout = AbortSignal.timeout(this.timeoutInMilliseconds);
 
     try {

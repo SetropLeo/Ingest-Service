@@ -5,7 +5,8 @@ import { isDuplicateKeyError } from './duplicate-key-error.js';
 import { Lease } from './lease.js';
 import {
   Event,
-  ONE_PROCESSING_EVENT_PER_PATIENT_INDEX,
+  BUSY_STATUSES,
+  ONE_BUSY_EVENT_PER_PATIENT_INDEX,
   TakenEvent,
 } from './event.schema.js';
 
@@ -76,12 +77,12 @@ export class EventQueue {
   }
 
   private async findBusyPatients(): Promise<string[]> {
-    const processingEvents = { status: 'processing' } as const;
+    const busyEvents = { status: { $in: [...BUSY_STATUSES] } };
     const events = await this.model
-      .find(processingEvents)
+      .find(busyEvents)
       .select({ patientId: 1, _id: 0 })
       // MongoDB does not choose this index alone, and without it reads everything.
-      .hint(ONE_PROCESSING_EVENT_PER_PATIENT_INDEX)
+      .hint(ONE_BUSY_EVENT_PER_PATIENT_INDEX)
       .lean<Array<{ patientId: string }>>();
 
     return events.map((event) => event.patientId);

@@ -28,6 +28,41 @@ describe('EventFailures', () => {
     );
   });
 
+  it('marks the event as failed, only for the holder of the lease', async () => {
+    const wasMarked = await failures.markFailed(
+      'event-1',
+      'token-1',
+      'ExternalError',
+    );
+
+    expect(wasMarked).toBe(true);
+    expect(model.updateOne).toHaveBeenCalledWith(
+      { _id: 'event-1', status: 'processing', leaseToken: 'token-1' },
+      {
+        $set: {
+          status: 'failed',
+          failedAt: expect.any(Date),
+          lastError: 'ExternalError',
+        },
+      },
+    );
+  });
+
+  it('keeps the earlier error when no error name is given', async () => {
+    await failures.markFailed('event-1', 'token-1');
+
+    const [, update] = model.updateOne.mock.calls[0];
+    expect(update.$set).not.toHaveProperty('lastError');
+  });
+
+  it('reports a lost lease when marking as failed', async () => {
+    model.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+    await expect(failures.markFailed('event-1', 'old-token')).resolves.toBe(
+      false,
+    );
+  });
+
   it('reports a lost lease', async () => {
     model.updateOne.mockResolvedValue({ matchedCount: 0 });
 

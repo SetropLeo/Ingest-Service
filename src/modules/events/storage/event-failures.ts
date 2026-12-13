@@ -40,4 +40,36 @@ export class EventFailures {
 
     return result.matchedCount === 1;
   }
+
+  /**
+   * Gives the event up: it becomes `failed` and stays so until someone retries
+   * it. It holds its patient, so a later event is never processed without it.
+   * It only changes the event if the lease is still the one of the caller.
+   *
+   * @param eventId - Event that ran out of attempts.
+   * @param leaseToken - Token of the lease the caller took the event with.
+   * @param errorName - Name of the last error, never its message. Without it,
+   * the earlier `lastError` is kept.
+   * @returns `true` when the event was marked, `false` when the lease was lost.
+   * @throws When MongoDB does not confirm the update.
+   */
+  async markFailed(
+    eventId: string,
+    leaseToken: string,
+    errorName?: string,
+  ): Promise<boolean> {
+    const stillLeased = {
+      _id: eventId,
+      status: 'processing',
+      leaseToken,
+    } as const;
+    const lastError = errorName === undefined ? {} : { lastError: errorName };
+    const markAsFailed = {
+      $set: { status: 'failed', failedAt: new Date(), ...lastError },
+    };
+
+    const result = await this.model.updateOne(stillLeased, markAsFailed);
+
+    return result.matchedCount === 1;
+  }
 }

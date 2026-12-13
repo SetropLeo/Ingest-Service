@@ -30,7 +30,11 @@ function eventNumber(number: number): TakenEvent {
 describe('EventWorker', () => {
   const selector = { takeNext: vi.fn() };
   const results = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
-  const failureHandler = { handle: vi.fn() };
+  const failureHandler = {
+    handle: vi.fn(),
+    hasExceededAttempts: vi.fn(),
+    failExceeded: vi.fn(),
+  };
   const externalSystem = { process: vi.fn() };
   const logError = vi.spyOn(Logger.prototype, 'error');
   const logWarning = vi.spyOn(Logger.prototype, 'warn');
