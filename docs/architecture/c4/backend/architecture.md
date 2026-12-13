@@ -274,7 +274,7 @@ Neither maps a database failure: the answer is Nest's default `500`, not `503`, 
 | Limit | Record |
 |---|---|
 | At most 12 events per minute per patient (5 s per call, one at a time) | [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
-| Every event waits at least 2 s (the ordering window) | [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
+| A patient's earliest pending event is taken only once one of its pending events has waited 2 s (the ordering window) | [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
 | A late event is flagged `outOfOrder` but does not correct what was processed | [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
 | The external call happens at least once, so it may repeat; the outcome is recorded once | [ADR 0015](../../../decisions/0015-call-at-least-once-record-the-outcome-once.md) |
 
