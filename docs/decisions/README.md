@@ -25,7 +25,7 @@
 - A decision that affects more than one area and has no single natural owner in one `architecture.md`.
 - A decision that matters for how the service behaves or how it is defended, even when it belongs to a single area.
 
-Minor tool and setting choices stay in the area document (`../architecture/c4/<area>/architecture.md`) with their rationale: they do not need an ADR. Example: TypeScript 6, ESM, oxlint and Prettier are recorded in [backend architecture §2](../architecture/c4/backend/architecture.md#2-technology-stack). A code comment stays short and points to the ADR instead of carrying the reasoning.
+Minor tool and setting choices stay in the area document (`../architecture/c4/<area>/architecture.md`) with their rationale: they do not need an ADR. Example: TypeScript 6, ESM, oxlint and Prettier are recorded in [backend architecture §2](../architecture/c4/backend/architecture.md#2-technology-stack). Code comments do not cite ADRs: a comment explains only what the code cannot show, and functions are documented with TSDoc.
 
 ## Numbering
 
