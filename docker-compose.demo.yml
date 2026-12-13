@@ -1,0 +1,54 @@
+# Environment of `npm run demo`: MongoDB and two instances of the API, in a
+# project of their own, on ports that the normal environment does not use.
+# It is a standalone file, so the ports of docker-compose.yml are not merged
+# with these. Nothing is kept: MongoDB writes to memory.
+name: ingest-demo
+
+x-api: &api
+  image: ingest-demo-api
+  init: true
+  environment:
+    MONGODB_URI: mongodb://mongo:27017/ingest
+  healthcheck:
+    test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/v1/healthz"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
+    start_interval: 1s
+  depends_on:
+    mongo:
+      condition: service_healthy
+
+services:
+  # Builds the image. The second instance reuses it, so it is built once.
+  api-1:
+    <<: *api
+    build: .
+    ports:
+      - "3101:3000"
+
+  api-2:
+    <<: *api
+    pull_policy: never
+    depends_on:
+      mongo:
+        condition: service_healthy
+      api-1:
+        condition: service_started
+    ports:
+      - "3102:3000"
+
+  mongo:
+    image: mongo:8.0
+    ports:
+      - "127.0.0.1:27117:27017"
+    tmpfs:
+      - /data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
