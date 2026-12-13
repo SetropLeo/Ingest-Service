@@ -11,7 +11,7 @@ docs/
 ├── standards/                ← conventions readable by anyone on the team
 ├── decisions/                ← ADRs (Architecture Decision Records)
 ├── architecture/             ← structured architecture; c4/backend/ holds the backend document and its practice guide
-├── features/                 ← user stories and journeys (catalog, no journey yet)
+├── features/                 ← user stories and journeys (catalog and three journeys)
 ├── roadmap/                  ← product ideas not yet formalized (none yet)
 └── research/                 ← market and technical research (none yet)
 ```

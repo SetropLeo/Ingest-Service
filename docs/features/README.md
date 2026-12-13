@@ -2,10 +2,15 @@
 
 > Journey catalog. The content of each journey (objective, audience, features, diagrams) lives in `<journey>/overview.md` and is not duplicated here. See [`../standards/feature-template.md`](../standards/feature-template.md) for the structure of a feature, and [`docs-features-conventions.md`](../../.claude/skills/_shared/docs-features-conventions.md) for the full convention (role of each step, IDs, status).
 
-No journey has been created yet.
+The diagram of how the journeys connect is in the [system map](./system-map.md).
 
 | Journey | Description | Status |
 |---|---|---|
+| [Event intake](./event-intake/overview.md) | A sender hands a patient event to the service and gets an immediate answer | In development |
+| [Event processing](./event-processing/overview.md) | Accepted events are processed in the background, in order for each patient, despite stops and failures | In development |
+| [Service operations](./service-operations/overview.md) | The people who run the service see the state of the queue and the health of the service | In development |
+
+**About the status.** The features of the three journeys are implemented and run on a local machine, with a simulated external system. Nothing is in production and there is no other environment, so no journey is marked "Available". For the same reason each story is marked `in-review`, not `released`.
 
 ## How to create a journey or a feature
 
@@ -16,4 +21,4 @@ No journey has been created yet.
 
 ## Open Items
 
-- Which capability becomes the first journey? The first entry of this table is created with it.
+- When does a journey become "Available"? There is no environment beyond local execution, and no release process is defined.
