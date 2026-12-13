@@ -23,8 +23,7 @@ export class IngestService {
       });
       return { id };
     } catch (error) {
-      // Driver and Mongoose messages can contain document values, so only the
-      // error name and code are logged.
+      // Error messages can carry clinical data: log only name and code. See ADR 0008.
       const { name, code } = error as {
         name?: string;
         code?: string | number;

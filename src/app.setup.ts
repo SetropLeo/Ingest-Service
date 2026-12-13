@@ -5,15 +5,14 @@ import {
 } from '@nestjs/common';
 
 export function configureApp(app: INestApplication) {
-  // Puts the version declared by each controller in the URL, e.g. /v1/healthz.
+  // Version in the URL, e.g. /v1/healthz. See ADR 0006.
   app.enableVersioning({ type: VersioningType.URI });
 
-  // Validates request bodies against their DTO and answers 400 for a missing,
-  // invalid or unknown field. The error lists the fields, never the values sent.
+  // Rejects missing, invalid or unknown fields with 400, never echoing values. See ADRs 0007 and 0008.
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }),
   );
 
-  // On SIGTERM or SIGINT, runs the modules' cleanup (e.g. closing the MongoDB connection) before exiting.
+  // On SIGTERM or SIGINT, closes connections (e.g. MongoDB) before exiting.
   app.enableShutdownHooks();
 }

@@ -12,14 +12,13 @@ export class HealthController {
     private readonly mongoose: MongooseHealthIndicator,
   ) {}
 
-  // Liveness: answers 200 while the process runs. It checks no dependency,
-  // because restarting the API does not fix an unavailable database.
+  // Liveness: 200 while the process runs; must not check dependencies. See ADR 0005.
   @Get('livez')
   live() {
     return { status: 'ok' };
   }
 
-  // Readiness: 200 when MongoDB answers a ping, 503 when it does not.
+  // Readiness: 200 when MongoDB answers a ping, 503 otherwise. See ADR 0005.
   @Get('healthz')
   @HealthCheck()
   check() {

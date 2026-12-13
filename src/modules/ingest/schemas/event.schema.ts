@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 
-// minimize: false keeps empty objects, so `data: {}` is stored as sent.
+// minimize: false stores `data: {}` as sent instead of dropping it. See ADR 0007.
 @Schema({ collection: 'events', minimize: false, versionKey: false })
 export class Event {
   @Prop({ required: true })

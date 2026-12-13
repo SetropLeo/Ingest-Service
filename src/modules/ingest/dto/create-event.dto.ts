@@ -18,8 +18,7 @@ export class CreateEventDto {
   @IsObject()
   data: Record<string, unknown>;
 
-  // IsRFC3339 requires time and offset, which IsISO8601 does not; IsISO8601 in
-  // strict mode rejects dates that do not exist (30 February), which IsRFC3339 accepts.
+  // Both validators are needed; removing either lets invalid timestamps through. See ADR 0007.
   @IsRFC3339()
   @IsISO8601({ strict: true })
   ts: string;
