@@ -39,6 +39,12 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(0)
   EXTERNAL_SYSTEM_DELAY_MS: number = 5000;
+
+  /** Time an event waits after arriving, so one that arrives late can still be put in order. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  ORDERING_WINDOW_MS: number = 2000;
 }
 
 /**

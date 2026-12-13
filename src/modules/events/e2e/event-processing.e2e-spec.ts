@@ -67,7 +67,7 @@ describe('event processing (real MongoDB)', () => {
     request(app.getHttpServer())
       .post('/events')
       .send({
-        patientId: 'p1',
+        patientId: `p${number}`,
         type: 'heart-rate',
         data: { number },
         ts: new Date(Date.UTC(2026, 11, 12, 10, 0, number)).toISOString(),
@@ -90,6 +90,7 @@ describe('event processing (real MongoDB)', () => {
     process.env.MONGODB_URI = uri;
     process.env.WORKER_CONCURRENCY = String(WORKER_CONCURRENCY);
     process.env.WORKER_POLL_INTERVAL_MS = '50';
+    process.env.ORDERING_WINDOW_MS = '0';
     // Imported only now, because the configuration is read when the module loads.
     const { AppModule } = await import('../../../app.module.js');
     const { configureApp } = await import('../../../app.setup.js');
@@ -123,15 +124,32 @@ describe('event processing (real MongoDB)', () => {
     await db?.close();
   });
 
-  it('creates the index that finds the next event', async () => {
+  it('creates the indexes that find the next event and keep one per patient', async () => {
     await startApp();
 
     const indexes = await db.collection('events').indexes();
 
-    expect(indexes.map((index) => index.key)).toContainEqual({
-      status: 1,
-      ts: 1,
-    });
+    expect(indexes).toContainEqual(
+      expect.objectContaining({
+        name: 'one_processing_event_per_patient',
+        key: { patientId: 1 },
+        unique: true,
+        partialFilterExpression: { status: 'processing' },
+      }),
+    );
+    expect(indexes).toContainEqual(
+      expect.objectContaining({
+        name: 'patient_status_ts_id',
+        key: { patientId: 1, status: 1, ts: 1, _id: 1 },
+      }),
+    );
+    expect(indexes).toContainEqual(
+      expect.objectContaining({
+        name: 'pending_by_patient_and_arrival',
+        key: { patientId: 1, receivedAt: 1 },
+        partialFilterExpression: { status: 'pending' },
+      }),
+    );
   });
 
   it('takes an event from pending to processed with its outcome and times', async () => {

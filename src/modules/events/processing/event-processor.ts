@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
 import { describeError } from '../../../infrastructure/logging/describe-error.js';
-import { EventsRepository } from '../storage/events.repository.js';
+import { EventQueue } from '../storage/event-queue.js';
 import { Event } from '../storage/event.schema.js';
+import { isOutOfOrder } from './out-of-order.js';
 
 @Injectable()
 export class EventProcessor {
@@ -10,7 +11,7 @@ export class EventProcessor {
 
   constructor(
     private readonly externalSystem: ExternalSystem,
-    private readonly repository: EventsRepository,
+    private readonly queue: EventQueue,
   ) {}
 
   /**
@@ -29,11 +30,25 @@ export class EventProcessor {
         data: event.data,
         ts: event.ts,
       });
-      await this.repository.complete(event._id, outcome);
+      const outOfOrder = await this.findOutOfOrder(event);
+      await this.queue.complete(event._id, outcome, outOfOrder);
     } catch (error) {
       this.logger.error(
         `Failed to process event ${event._id}: ${describeError(error)}`,
       );
     }
+  }
+
+  /**
+   * Looked up when the event finishes and saved in the same write as the outcome,
+   * so it is never lost between two writes. The patient has no other event in
+   * `processing`, so nothing changes the answer until then.
+   */
+  private async findOutOfOrder(event: Event): Promise<boolean> {
+    const latestProcessed = await this.queue.findLatestProcessedOf(
+      event.patientId,
+    );
+
+    return isOutOfOrder(event, latestProcessed);
   }
 }

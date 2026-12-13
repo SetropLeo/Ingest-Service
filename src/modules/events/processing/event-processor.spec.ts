@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { EventsRepository } from '../storage/events.repository.js';
+import { EventQueue } from '../storage/event-queue.js';
 import { Event } from '../storage/event.schema.js';
 import { EventProcessor } from './event-processor.js';
 
@@ -19,10 +19,10 @@ const event: Event = {
 
 describe('EventProcessor', () => {
   const externalSystem = { process: vi.fn() };
-  const repository = { complete: vi.fn() };
+  const queue = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
   const processor = new EventProcessor(
     externalSystem as unknown as ExternalSystem,
-    repository as unknown as EventsRepository,
+    queue as unknown as EventQueue,
   );
   const logError = vi
     .spyOn(Logger.prototype, 'error')
@@ -31,6 +31,7 @@ describe('EventProcessor', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     logError.mockImplementation(() => undefined);
+    queue.findLatestProcessedOf.mockResolvedValue(null);
   });
 
   it('sends the event with its id and records the answer', async () => {
@@ -46,7 +47,33 @@ describe('EventProcessor', () => {
       data: { bpm: 72 },
       ts: event.ts,
     });
-    expect(repository.complete).toHaveBeenCalledWith('event-1', outcome);
+    expect(queue.complete).toHaveBeenCalledWith('event-1', outcome, false);
+  });
+
+  it('flags the event when a newer one of the patient was processed before', async () => {
+    externalSystem.process.mockResolvedValue({ result: 'ok' });
+    queue.findLatestProcessedOf.mockResolvedValue({
+      _id: 'event-0',
+      ts: new Date('2026-12-12T10:05:00Z'),
+    });
+
+    await processor.process(event);
+
+    expect(queue.findLatestProcessedOf).toHaveBeenCalledWith('p-secret-1');
+    expect(queue.complete).toHaveBeenCalledWith(
+      'event-1',
+      { result: 'ok' },
+      true,
+    );
+  });
+
+  it('does not complete the event when the order cannot be checked', async () => {
+    externalSystem.process.mockResolvedValue({ result: 'ok' });
+    queue.findLatestProcessedOf.mockRejectedValue(new Error('boom'));
+
+    await expect(processor.process(event)).resolves.toBeUndefined();
+
+    expect(queue.complete).not.toHaveBeenCalled();
   });
 
   it('does not reject and does not complete the event when the call fails', async () => {
@@ -54,12 +81,12 @@ describe('EventProcessor', () => {
 
     await expect(processor.process(event)).resolves.toBeUndefined();
 
-    expect(repository.complete).not.toHaveBeenCalled();
+    expect(queue.complete).not.toHaveBeenCalled();
   });
 
   it('does not reject when the answer cannot be recorded', async () => {
     externalSystem.process.mockResolvedValue({ result: 'ok' });
-    repository.complete.mockRejectedValue(new Error('boom'));
+    queue.complete.mockRejectedValue(new Error('boom'));
 
     await expect(processor.process(event)).resolves.toBeUndefined();
   });

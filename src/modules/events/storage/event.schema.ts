@@ -44,6 +44,13 @@ export class Event {
   /** What the external system answered. */
   @Prop({ type: Object })
   outcome?: Record<string, unknown>;
+
+  /**
+   * Whether a newer event of the same patient was processed before this one.
+   * It is saved with the outcome, so a processed event always has it.
+   */
+  @Prop()
+  outOfOrder?: boolean;
 }
 
 /** Event to be stored. The schema fills in the fields of the processing. */
@@ -54,5 +61,35 @@ export type NewEvent = Pick<
 
 export const EventSchema = SchemaFactory.createForClass(Event);
 
-// Lets a worker find the oldest pending event without reading the collection.
-EventSchema.index({ status: 1, ts: 1 });
+/**
+ * Lets only one event of a patient be `processing`: MongoDB refuses a second one
+ * with a duplicate key error, even from another instance.
+ */
+export const ONE_PROCESSING_EVENT_PER_PATIENT_INDEX =
+  'one_processing_event_per_patient';
+EventSchema.index(
+  { patientId: 1 },
+  {
+    name: ONE_PROCESSING_EVENT_PER_PATIENT_INDEX,
+    unique: true,
+    partialFilterExpression: { status: 'processing' },
+  },
+);
+
+// Finds the earliest pending event of a patient, and the latest processed one.
+EventSchema.index(
+  { patientId: 1, status: 1, ts: 1, _id: 1 },
+  { name: 'patient_status_ts_id' },
+);
+
+/**
+ * Lists the patients that have pending events, with the oldest arrival of each,
+ * by skipping from one patient to the next instead of reading every event.
+ */
+EventSchema.index(
+  { patientId: 1, receivedAt: 1 },
+  {
+    name: 'pending_by_patient_and_arrival',
+    partialFilterExpression: { status: 'pending' },
+  },
+);

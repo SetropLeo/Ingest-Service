@@ -12,6 +12,7 @@ describe('validateEnvironment', () => {
       WORKER_CONCURRENCY: 200,
       WORKER_POLL_INTERVAL_MS: 500,
       EXTERNAL_SYSTEM_DELAY_MS: 5000,
+      ORDERING_WINDOW_MS: 2000,
     });
   });
 
@@ -43,6 +44,8 @@ describe('validateEnvironment', () => {
     ['WORKER_CONCURRENCY', '1.5'],
     ['WORKER_POLL_INTERVAL_MS', '-1'],
     ['EXTERNAL_SYSTEM_DELAY_MS', 'soon'],
+    ['ORDERING_WINDOW_MS', '-1'],
+    ['ORDERING_WINDOW_MS', '1.5'],
   ])('refuses %s set to %s', (name, value) => {
     const config = { ...validConfig, [name]: value };
 

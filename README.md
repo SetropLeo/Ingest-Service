@@ -79,8 +79,19 @@ pending ──► processing ──► processed
 | `startedAt` | When a worker took the event |
 | `processedAt` | When the processing finished |
 | `outcome` | What the external system answered |
+| `outOfOrder` | Saved with the outcome: `true` when a newer event (larger `ts`) of the same patient had already been processed, `false` otherwise. Events not yet processed do not have it |
 
-A worker takes the oldest pending event (smallest `ts`) with one atomic MongoDB update that finds it and marks it `processing`, so two workers, even in different instances, never take the same event. The index `{ status: 1, ts: 1 }` finds it without reading the collection. The application creates it at startup and waits for it before the worker starts. If it cannot be created, the application does not start.
+A worker takes an event with one atomic MongoDB update that finds it still `pending` and marks it `processing`, so two workers, even in different instances, never take the same event. The application creates its indexes at startup and waits for them before the worker starts. If one cannot be created, the application does not start.
+
+Indexes of the `events` collection, all created by the application:
+
+| Name | Keys | Used for |
+|---|---|---|
+| `one_processing_event_per_patient` | `patientId`, unique, only where `status` is `processing` | One event at a time per patient |
+| `patient_status_ts_id` | `patientId`, `status`, `ts`, `_id` | The earliest pending event of a patient, and the latest processed one |
+| `pending_by_patient_and_arrival` | `patientId`, `receivedAt`, only where `status` is `pending` | Listing the patients that have waited long enough |
+
+An index of an earlier version, `status_1_ts_1`, is no longer used and is not dropped by the application. To remove it from an existing database, run `db.events.dropIndex('status_1_ts_1')`, or `docker compose down -v` to clear local data. A database that already has two events of one patient in `processing` cannot get the unique index, and the application does not start.
 
 The worker keeps up to `WORKER_CONCURRENCY` events running at once and takes the next one as soon as a slot is free, without waiting for the others. With nothing pending it waits `WORKER_POLL_INTERVAL_MS` before looking again. The external system is simulated: it waits `EXTERNAL_SYSTEM_DELAY_MS` (5 s) and answers `{"result":"ok"}`. Each call carries the id of the event.
 
@@ -90,9 +101,23 @@ Logs name the event `id` and the name and code of an error, never `patientId`, `
 
 Why the queue is in MongoDB and not in a broker: a broker needs a second write per event, which can be lost or doubled if the process stops between the two, and one more service to run. The cost is that workers ask MongoDB at intervals. At this volume that is far below what MongoDB handles. With a much higher volume, a broker partitioned by `patientId` would pay off.
 
+#### Order per patient
+
+The events of one patient are processed one at a time, in the order of `ts` (ties are broken by the event `id`). Different patients run in parallel.
+
+- One at a time: the unique index above lets MongoDB refuse a second event of the same patient in `processing` (duplicate key error 11000). A worker treats that error as "patient busy" and moves on to another patient. No lock lives in memory, so it holds across instances.
+- In order: a worker lists patients that are free and have a pending event that arrived at least `ORDERING_WINDOW_MS` ago, then takes the earliest pending event (`ts`, then `id`) of one of them. It takes the earliest even if that one has not waited the full window, as long as another event of the patient has. A later event never goes first because only it finished waiting. One search lists up to 100 patients, which are used one by one before searching again, and each take checks again in the database. Taking is therefore fast with a very large backlog: with 50,000 pending events of one patient, measured at about 400 takes per second per instance.
+- Late events: an event waits `ORDERING_WINDOW_MS` (default 2 seconds) after it is received before it can start. An event that arrives later than its predecessors by less than the window is put in order. An event that arrives after a newer one of the same patient was processed is still processed, right away, and saved with `outOfOrder: true`. The flag is computed when the event finishes and saved in the same write as the outcome, so it cannot be lost between two writes.
+
+Limits of this ordering:
+
+- Cost of 5 seconds per event and one event at a time per patient: at most 12 events per minute per patient. A sender that sends more builds a delay for that patient, and more instances do not help. Grouping the events of a patient in one call would be the way out.
+- Every event waits at least `ORDERING_WINDOW_MS` before it starts.
+- A late event is flagged but does not correct what was already processed.
+- Listing the ready patients reads one index entry per patient with pending events, not per event. With 3,000 such patients it took about 6 ms; with many more it takes proportionally longer, and an operation is cut at 1 second.
+
 Current limitations:
 
-- Events of the same patient can run at the same time and out of order.
 - Nothing recovers events if the process stops: those in `processing` stay there.
 - Nothing is drained at shutdown: the worker only stops taking events and does not wait for the ones running, which stay in `processing`.
 - A failed call to the external system is not retried and there is no `failed` status: the event stays in `processing`.
@@ -133,14 +158,14 @@ curl -i http://localhost:3000/v1/healthz
 npm test
 ```
 
-The tests call the routes over HTTP with the MongoDB health check and the event repository mocked, so they need neither Docker nor a database. They also cover how the identity of an event is derived, the validation of the environment, the simulated external system, and the worker (concurrency limit, taking the next event without waiting, surviving a database error or a failing event, stopping at shutdown). They cover `GET /v1/livez` answering `200` even when MongoDB is down without calling the check, `GET /v1/healthz` answering `200` and `503`, and `POST /events` and `POST /v1/events` with the repository mocked: `202`, each reason for `400`, `503` when storing fails, and a log of that failure without clinical data.
+The tests call the routes over HTTP with the MongoDB health check and the event repository mocked, so they need neither Docker nor a database. They also cover how the identity of an event is derived, the validation of the environment, the simulated external system, and the worker (concurrency limit, taking the next event without waiting, surviving a database error or a failing event, stopping at shutdown), the choice of the next patient (a list used one by one, a check at every take, moving on when a patient is busy), how a take handles a busy patient, and when an event counts as out of order. They cover `GET /v1/livez` answering `200` even when MongoDB is down without calling the check, `GET /v1/healthz` answering `200` and `503`, and `POST /events` and `POST /v1/events` with the repository mocked: `202`, each reason for `400`, `503` when storing fails, and a log of that failure without clinical data.
 
 ```bash
 docker compose up -d mongo
 npm run test:e2e
 ```
 
-These tests run the application against a real MongoDB. For duplicate events: 50 simultaneous sends, other notation of the same event, and events that differ. For processing, with a fake external system: the index exists once the application is up, an event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`, `POST` answers fast while every slot is busy, and two instances on one database call the external system exactly once per event. They use a database of their own, created for the run and dropped at the end, never `ingest`. They read the MongoDB address from `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`) and fail with an error if it is not reachable.
+These tests run the application against a real MongoDB. For duplicate events: 50 simultaneous sends, other notation of the same event, and events that differ. For processing, with a fake external system: the indexes exist once the application is up, an event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`, `POST` answers fast while every slot is busy, and two instances on one database call the external system exactly once per event. For ordering, with a small `ORDERING_WINDOW_MS`: shuffled events of one patient are processed in `ts` order, three instances never run two events of a patient together, different patients run together while one has a backlog, a late event is processed and flagged, a tie of `ts` is broken by the id, and the earliest event goes first even when only a newer one finished waiting. They use a database of their own, created for the run and dropped at the end, never `ingest`. They read the MongoDB address from `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`) and fail with an error if it is not reachable.
 
 ## Configuration
 
@@ -153,6 +178,7 @@ The application reads these variables from the environment and from a `.env` fil
 | `WORKER_CONCURRENCY` | No | `200` | Events processed at the same time, per instance |
 | `WORKER_POLL_INTERVAL_MS` | No | `500` | Wait before looking again when no event is pending |
 | `EXTERNAL_SYSTEM_DELAY_MS` | No | `5000` | Duration of the simulated call to the external system |
+| `ORDERING_WINDOW_MS` | No | `2000` | Time an event waits after it is received, so one that arrives late can still be put in order. `0` or more |
 
 All variables are validated at startup. A missing or invalid one stops the application with a message that names the variable and never prints its value.
 
