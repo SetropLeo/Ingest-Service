@@ -12,8 +12,8 @@ import {
 } from 'vitest';
 import { configureApp } from '../../../app.setup.js';
 import { EventsController } from './events.controller.js';
-import { EventsRepository } from '../repositories/events.repository.js';
-import { IngestService } from '../services/ingest.service.js';
+import { EventsRepository } from '../storage/events.repository.js';
+import { IngestService } from './ingest.service.js';
 
 const validEvent = {
   patientId: 'p-secret-1',
