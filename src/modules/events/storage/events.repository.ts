@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Event, NewEvent } from './event.schema.js';
@@ -6,8 +6,18 @@ import { Event, NewEvent } from './event.schema.js';
 const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 @Injectable()
-export class EventsRepository {
+export class EventsRepository implements OnModuleInit {
   constructor(@InjectModel(Event.name) private readonly model: Model<Event>) {}
+
+  /**
+   * Creates the indexes before the application starts, instead of leaving it to
+   * Mongoose in the background, where a failure would go unnoticed.
+   *
+   * @throws When an index cannot be created, which stops the application.
+   */
+  async onModuleInit(): Promise<void> {
+    await this.model.createIndexes();
+  }
 
   /**
    * Stores an event once. A repeated event is only counted.
