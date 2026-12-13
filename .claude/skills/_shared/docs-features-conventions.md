@@ -23,6 +23,7 @@ docs/
             ├── user-story.md              ← narrative story (As a / I want / so that)
             ├── rules.md                   ← business rules
             ├── permissions.md             ← matrix of who can do what
+            ├── analytics.md               ← analytics and monitoring events
             ├── dependencies.md            ← cross-area/cross-feature dependencies
             ├── scenarios.md               ← scenarios in Gherkin
             ├── <area-1>.md                ← one file per real area of the project (e.g. backend.md, infra.md)
@@ -57,6 +58,7 @@ The full convention — the nine diagram files, which Mermaid type to use for ea
 | `user-story.md` | Narrative story (As a / I want / so that), context, need, benefit, related stories | `general-writing-user-story` |
 | `rules.md` | Business rules, constraints, messages | `general-writing-user-story` |
 | `permissions.md` | Matrix of who (actor/role) can perform each action of the feature | `general-writing-user-story` |
+| `analytics.md` | Analytics and monitoring events — name, moment, origin, properties, purpose, privacy | `general-writing-user-story` |
 | `diagrams/flow.md` | Step by step (text: main, `FA-xx`, `FE-xx`) + Mermaid diagram of the flow — text from `general-writing-user-story`, diagram from `docs-features-diagramming`, in the same file | `general-writing-user-story` (text) + `docs-features-diagramming` (diagram) |
 | `diagrams/use-case.md` | Mermaid use-case diagram of this feature — who takes part, what each actor wants | `docs-features-diagramming` |
 | `diagrams/sequence.md` | Mermaid sequence diagram between areas/systems, non-technical language | `docs-features-diagramming` |
@@ -84,7 +86,7 @@ The frontmatter is the source of truth for the status, but it is not visible eno
 
 ## Progress table (the "Index" section of `README.md`)
 
-`README.md` keeps a table — `Document | Responsible | Status` — giving visibility, at any time, of which documents already exist, which step owns each one, and what is still missing. `general-writing-user-story` creates the table with `README`, `Flow (user-story.md)`, `Rules`, `Permissions` as `Done` (it writes those four itself) and the remaining rows as `Pending`.
+`README.md` keeps a table — `Document | Responsible | Status` — giving visibility, at any time, of which documents already exist, which step owns each one, and what is still missing. `general-writing-user-story` creates the table with `README`, `Flow (user-story.md)`, `Rules`, `Permissions`, `Analytics` as `Done` (it writes those five itself) and the remaining rows as `Pending`.
 
 Each step of the flow that writes a document in the feature folder **updates its own row to `Done` as part of the same step in which it writes the file** — never leave the table out of sync with the files that already exist in the folder.
 
