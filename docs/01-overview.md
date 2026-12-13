@@ -6,7 +6,7 @@
 
 The Ingest Service is the entry point for patient events sent by external systems (such as health record systems and monitoring devices). It accepts them over HTTP, processes them and stores the result in MongoDB so that the rest of a platform can rely on it. The data is clinical: an event must not be silently lost or counted twice, which is what the design has to guarantee.
 
-**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Events are accepted and stored, not processed. An event is identified by its content, so a repeat is stored once and counted ([ADR 0010](decisions/0010-identify-an-event-by-its-content.md)). `npm test` uses mocks, with no database; the duplicate tests run against a real MongoDB with `npm run test:e2e`.
+**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Each accepted event is then processed in the background: a worker inside the application takes it from the `events` collection, which is also the queue, and sends it to a simulated external system that takes 5 s ([ADR 0013](decisions/0013-queue-in-mongodb-worker-in-the-app.md)). An event is identified by its content, so a repeat is stored once and counted ([ADR 0010](decisions/0010-identify-an-event-by-its-content.md)). `npm test` uses mocks, with no database; the tests that need a real MongoDB (duplicates and processing) run with `npm run test:e2e`.
 
 ## 2. Areas/Modules
 
@@ -31,6 +31,8 @@ Infrastructure decisions that apply to the whole service:
 | Test with mocks, without a real database | [ADR 0009](decisions/0009-test-with-mocks.md) |
 | Identify an event by its content, so a repeat is stored once | [ADR 0010](decisions/0010-identify-an-event-by-its-content.md) |
 | Test duplicates against a real MongoDB (changes ADR 0009 in part) | [ADR 0011](decisions/0011-test-duplicates-against-a-real-mongodb.md) |
+| One module per business subject; modules never import each other (completes ADR 0001) | [ADR 0012](decisions/0012-one-module-per-business-subject.md) |
+| Queue in MongoDB, worker inside the application | [ADR 0013](decisions/0013-queue-in-mongodb-worker-in-the-app.md) |
 
 ## 3. Roles and Permissions
 
@@ -46,25 +48,27 @@ There are no roles. Authentication and authorization are out of scope: callers a
 | 2026-12-12 | Event step: `POST /events` validates and stores events with a durable write, `503` when MongoDB fails. ADR 0004 accepted |
 | 2026-12-13 | ADRs 0005 to 0009 accepted: health routes, versioning, input refusal, clinical data in logs, tests with mocks |
 | 2026-12-13 | Deduplication step: an event is identified by the SHA-256 of its content, a repeat is counted in `duplicates`, and duplicate handling is tested against a real MongoDB with `npm run test:e2e`. ADRs 0010 and 0011 accepted; ADR 0011 changes ADR 0009 in part |
+| 2026-12-13 | Processing step: the `events` module (ingestion, processing, storage), a worker with 200 events at once, central validation of the environment, lint rules for module boundaries. ADRs 0012 and 0013 accepted; ADR 0012 completes ADR 0001 |
 
 ## 5. Relationship Between Areas
 
-The backend is the only area. Dashed elements are planned, not implemented. Events are accepted and stored in MongoDB; processing them is planned.
+The backend is the only area. Events are accepted and stored in MongoDB, and processed by a worker in the same application.
 
 ```mermaid
 flowchart TD
     Senders((External senders)) -->|HTTP, POST /events| Backend[Backend]
     Backend -->|stores events, 202 after journal write| Mongo[[MongoDB]]
-    Backend -.->|processing, planned| Mongo
+    Backend -->|worker takes pending events| Mongo
+    Backend -->|one call per event, 5 s| External[Simulated external system]
 ```
 
 ## 6. Next Documents
 
 | Document | When |
 |---|---|
-| `architecture/c4/backend/practice/` | Not created: with one small module there is no pattern to record yet, and a guide written now would describe a single example |
+| `architecture/c4/backend/practice/` | Not created: two modules, one of them small, give too little to set patterns |
 | `architecture/c4/c1-system-context.md`, `c2-containers.md` and the other levels listed in [architecture/README.md §2](architecture/README.md#2-the-levels) | Not created. With one application container and one database container, they would add little until the service has more to show |
 
 ## 7. Open Items
 
-- The open design questions (queue, late events, failed events, ordering tests) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.
+- The open design questions (recovery of stuck events, order per patient, failed events, ordering tests) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.

@@ -6,7 +6,7 @@
 
 | # | Title | Status | Date |
 |---|---|---|---|
-| [0001](0001-modular-monolith-infrastructure-and-modules.md) | Organize the code as a modular monolith with `infrastructure/` separate from `modules/` | Accepted | 2026-12-12 |
+| [0001](0001-modular-monolith-infrastructure-and-modules.md) | Organize the code as a modular monolith with `infrastructure/` separate from `modules/` | Accepted, completed by [0012](0012-one-module-per-business-subject.md) | 2026-12-12 |
 | [0002](0002-use-nodejs-24.md) | Use Node.js 24 | Accepted | 2026-12-12 |
 | [0003](0003-mongodb-standalone-without-replica-set.md) | Run MongoDB as a standalone instance, without a replica set | Accepted | 2026-12-12 |
 | [0004](0004-acknowledge-events-after-durable-write.md) | Acknowledge an event only after a durable write | Accepted | 2026-12-12 |
@@ -17,6 +17,8 @@
 | [0009](0009-test-with-mocks.md) | Test with mocks, without a real database | Accepted, changed in part by [0011](0011-test-duplicates-against-a-real-mongodb.md) | 2026-12-13 |
 | [0010](0010-identify-an-event-by-its-content.md) | Identify an event by its content | Accepted | 2026-12-13 |
 | [0011](0011-test-duplicates-against-a-real-mongodb.md) | Test duplicates against a real MongoDB | Accepted | 2026-12-13 |
+| [0012](0012-one-module-per-business-subject.md) | One module per business subject, and modules never import each other | Accepted | 2026-12-13 |
+| [0013](0013-queue-in-mongodb-worker-in-the-app.md) | Keep the queue in MongoDB, with the worker inside the application | Accepted | 2026-12-13 |
 
 ## When to Open an ADR
 
