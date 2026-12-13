@@ -116,6 +116,13 @@ describe('event processing (real MongoDB)', () => {
         partialFilterExpression: { status: 'pending' },
       }),
     );
+    expect(indexes).toContainEqual(
+      expect.objectContaining({
+        name: 'processing_by_lease_expiry',
+        key: { leaseExpiresAt: 1 },
+        partialFilterExpression: { status: 'processing' },
+      }),
+    );
   });
 
   it('takes an event from pending to processed with its outcome and times', async () => {
@@ -132,8 +139,11 @@ describe('event processing (real MongoDB)', () => {
       .findOne({ _id: response.body.id });
     expect(stored).toMatchObject({
       status: 'processed',
+      attempts: 1,
       outcome: { result: 'ok' },
     });
+    expect(stored?.leaseToken).toEqual(expect.any(String));
+    expect(stored?.leaseExpiresAt).toBeInstanceOf(Date);
     expect(stored?.startedAt).toBeInstanceOf(Date);
     expect(stored?.processedAt).toBeInstanceOf(Date);
     expect(stored?.startedAt.getTime()).toBeLessThanOrEqual(
