@@ -6,17 +6,17 @@
 
 - **Documentation folder and file names are always in English, kebab-case** (e.g. `entrance/access`; `use-case-map.md`).
 - **Content and titles inside the file are in English** — the only exception is proper names (e.g. a tool name, an RBAC role).
-- The same convention applies to the whole taxonomy of `docs/` — it is not exclusive to `docs/features/`, where the convention originated. That folder is created with the first journey.
+- The same convention applies to the whole taxonomy of `docs/` — it is not exclusive to `docs/features/`, where the convention originated.
 
 ## 2. IDs Inside a Document
 
-See [`docs-features-conventions.md`](../../.claude/skills/_shared/docs-features-conventions.md) for the format used in `docs/features/` (`<PREFIX>-Rxx`, `FA-xx`/`FE-xx`, `<PREFIX>-Sxx`). General rule: every ID is stable — never renumbered after being cited in another file, even if the original item is removed.
+See [feature-template.md §3](feature-template.md#3-id-convention) for the format used in `docs/features/` (`<PREFIX>-Rxx`, `FA-xx`/`FE-xx`, `<PREFIX>-Sxx`). General rule: every ID is stable — never renumbered after being cited in another file, even if the original item is removed.
 
 ## 3. Code Naming (per area — not duplicated here)
 
 | Area | Where the real convention is |
 |---|---|
-| Backend | Not written yet: `../architecture/c4/backend/practice/` is created once the code has enough modules to set patterns. Folder layout is in [ADR 0001](../decisions/0001-modular-monolith-infrastructure-and-modules.md) |
+| Backend | [`02-code-style.md`](../architecture/c4/backend/practice/02-code-style.md) for names, [`01-layout-and-boundaries.md`](../architecture/c4/backend/practice/01-layout-and-boundaries.md) for folders |
 
 The code convention of each area is defined in its own practice guide.
 

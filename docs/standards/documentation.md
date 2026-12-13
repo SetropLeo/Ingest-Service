@@ -1,6 +1,6 @@
 # Documentation Conventions
 
-> Human-readable version of the discipline that governs `docs/01-overview.md` and `docs/architecture/`. The agent-facing version (step-by-step research, renumbering check) is in [`.claude/skills/doc-area-architecture/SKILL.md`](../../.claude/skills/doc-area-architecture/SKILL.md) — this document does not repeat the procedure, it summarizes the convention itself so anyone on the team can understand it without reading agent instructions. For the convention specific to `docs/features/` (a different structure, without `§N`), see [`docs-features-conventions.md`](../../.claude/skills/_shared/docs-features-conventions.md).
+> Human-readable version of the discipline that governs `docs/01-overview.md` and `docs/architecture/`. The agent-facing version (step-by-step research, renumbering check) is in [`.claude/skills/doc-area-architecture/SKILL.md`](../../.claude/skills/doc-area-architecture/SKILL.md) — this document does not repeat the procedure, it summarizes the convention itself so anyone on the team can understand it without reading agent instructions. For the convention specific to `docs/features/` (a different structure, without `§N`), see [feature-template.md](feature-template.md).
 
 ## 1. Language
 
@@ -11,6 +11,8 @@ Content in English (keep it consistent across all of `docs/`). Folder/file names
 - Numbered sections `## N. Title`, sequential, no gaps.
 - A new architecture document (an area or `docs/architecture/`) opens with a quote (blockquote) linking back to the document it depends on (`../01-overview.md`, or the related area document).
 - The last section of every architecture/domain document is always `## N. Open Items`.
+- An ADR follows [`_adr-template.md`](../decisions/_adr-template.md): Context, Alternatives Considered (one `Option | For | Against` table), Decision, Consequences, Open Items. An accepted ADR with another shape stays as written, because accepted ADRs are not edited.
+- `docs/features/`, `docs/roadmap/` and `docs/research/` follow their own `README.md`. A practice guide is cross-referenced by file name and heading, and ends its `README.md` with "Open Items".
 
 ## 3. Cross-Reference
 

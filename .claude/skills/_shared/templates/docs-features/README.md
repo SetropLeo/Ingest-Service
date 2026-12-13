@@ -43,6 +43,7 @@ Progress table — each row becomes `Done` when the responsible step writes the 
 | [User story](./user-story.md) | `general-writing-user-story` | Done |
 | [Rules](./rules.md) | `general-writing-user-story` | Done |
 | [Permissions](./permissions.md) | `general-writing-user-story` | Done |
+| [Analytics](./analytics.md) | `general-writing-user-story` | Done |
 | [Flow diagram](./diagrams/flow.md) | `general-writing-user-story` + `docs-features-diagramming` | Pending |
 | [Use case diagram](./diagrams/use-case.md) | `docs-features-diagramming` | Pending |
 | [Sequence diagram](./diagrams/sequence.md) | `docs-features-diagramming` | Pending |
@@ -58,6 +59,7 @@ Progress table — each row becomes `Done` when the responsible step writes the 
 - [User story](./user-story.md)
 - [Rules](./rules.md)
 - [Permissions](./permissions.md)
+- [Analytics](./analytics.md)
 - [Dependencies](./dependencies.md)
 - [Scenarios](./scenarios.md)
 - [Diagrams](./diagrams/)
