@@ -33,6 +33,54 @@ npm ci
 npm run start:dev
 ```
 
+## See it hold up
+
+```bash
+npm ci
+npm run demo
+```
+
+One command, about 3 minutes plus the first image build, needs Docker and Node.js 24. It starts its own environment, in a Compose project called `ingest-demo` (`docker-compose.demo.yml`): MongoDB and **two** instances of the API, on ports 3101, 3102 and 27117, so it does not touch the normal environment. The external system takes the real 5 seconds per event. Then it:
+
+1. Sends 1,000 unique events per minute for 2 minutes, from 200 patients. Each patient sends its events in small bursts, so the events of one patient wait for each other and the two instances compete for them.
+2. Sends about 10% of the events again: some at the same moment, some later, some written another way (other key order and time zone).
+3. Sends the events of a patient out of order, inside the ordering window, and 10 of them very late, long after newer events of their patient.
+4. Kills one instance with `SIGKILL` in the middle of the load, while it runs events, and starts it again 10 seconds later. The sender behaves like a real one: it spreads the requests over both instances, has a timeout, and resends what got no `202` to the other instance.
+5. Waits for the queue to empty and compares the database with what the sender knows. Each check prints what was expected and what was seen. Any failure makes the command exit with code 1.
+
+It prints a line every 5 seconds while it runs, and removes the containers, the volume, the network and the image at the end, also when a check fails, when something throws and when you press Ctrl+C. The events are generated from a seed, so a run can be repeated.
+
+Output of a run:
+
+```text
+Checks
+  Check                                       Expected      Observed  Result
+  Sends the sender gave up on                 0             0     PASS
+  Events answered with different ids          0             0     PASS
+  Events stored, one document each            2000          2000  PASS
+  Events processed                            2000          2000  PASS
+  Events failed                               0             0     PASS
+  Duplicates absorbed                         at least 236  236   PASS
+  Two events of one patient at the same time  0             0     PASS
+  Out of order without the flag               0             0     PASS
+  Flagged out of order without reason         0             0     PASS
+  Very late events flagged                    10            10    PASS
+  Events recovered after the crash            more than 0   40    PASS
+
+Numbers
+  Unique events accepted     2000 in 120 s (1000 per minute)
+  Requests sent              2236 (96 without a 202, resent)
+  Response time p95 / max    4 ms / 63 ms
+  Largest backlog            435 events waiting or running
+  Everything processed after 147 s
+
+All checks passed.
+```
+
+"Duplicates absorbed" is a lower bound: a request that got no answer may also have been stored and counted. The overlap check compares `startedAt` and `processedAt` of consecutive events of a patient. To show that the checks can fail, the demo was also run against a build with the unique index made non-unique (139 overlaps) and against one that never flags `outOfOrder` (10 unflagged events, 0 of 10 late events flagged). Both failed as they should.
+
+Options, on the command line or as `DEMO_*` variables: `--minutes` (2), `--rate` events per minute (1000), `--patients` (200), `--seed` (42) and `--keep`, which leaves the environment running to look at it (remove it with `docker compose -f docker-compose.demo.yml down --volumes`).
+
 ## Events
 
 `POST /events` accepts one event and answers `202` only after it is written to disk in MongoDB. `POST /v1/events` is the same route with the version in the URL.
@@ -278,5 +326,7 @@ All variables are validated at startup. A `LEASE_DURATION_MS` that is not longer
 | `npm run start:prod` | Run the compiled build |
 | `npm test` | Run the tests, without Docker |
 | `npm run test:e2e` | Run the tests that need a real MongoDB |
-| `npm run lint` | Lint `src/` with oxlint. It also fails when a module imports another module, when `infrastructure/` imports a module, or when `ingestion`, `processing` or `storage` imports a sibling folder other than `storage` |
-| `npm run format` | Format `src/` with Prettier |
+| `npm run demo` | Run the demonstration above |
+| `npm run typecheck` | Check the types of `src/` and `scripts/` without building |
+| `npm run lint` | Lint `src/` and `scripts/` with oxlint. It also fails when a module imports another module, when `infrastructure/` imports a module, or when `ingestion`, `processing` or `storage` imports a sibling folder other than `storage` |
+| `npm run format` | Format `src/` and `scripts/` with Prettier |
