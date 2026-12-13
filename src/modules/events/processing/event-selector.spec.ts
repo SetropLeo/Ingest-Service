@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventRecovery } from '../storage/event-recovery.js';
 import { EventQueue } from '../storage/event-queue.js';
 import { TakenEvent } from '../storage/event.schema.js';
 import { EventSelector } from './event-selector.js';
@@ -26,6 +27,7 @@ function takenEvent(patientId: string): TakenEvent {
 
 describe('EventSelector', () => {
   const queue = { findReadyPatients: vi.fn(), takeEarliestOf: vi.fn() };
+  const recovery = { retakeExpired: vi.fn() };
   let selector: EventSelector;
 
   /** Every patient can be taken, unless the test says otherwise. */
@@ -37,6 +39,7 @@ describe('EventSelector', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    recovery.retakeExpired.mockResolvedValue(null);
     vi.setSystemTime(NOW);
     const settings = {
       ORDERING_WINDOW_MS: ORDERING_WINDOW,
@@ -47,6 +50,7 @@ describe('EventSelector', () => {
     };
     selector = new EventSelector(
       queue as unknown as EventQueue,
+      recovery as unknown as EventRecovery,
       config as unknown as ConfigService,
     );
   });
@@ -149,5 +153,27 @@ describe('EventSelector', () => {
       new Date(NOW.getTime() + LEASE_DURATION),
     );
     expect(leases[0].token).not.toBe(leases[1].token);
+  });
+
+  it('retakes an abandoned event before looking at pending ones', async () => {
+    const abandoned = takenEvent('p9');
+    recovery.retakeExpired.mockResolvedValue(abandoned);
+
+    const event = await selector.takeNext();
+
+    expect(event).toBe(abandoned);
+    expect(queue.findReadyPatients).not.toHaveBeenCalled();
+    expect(queue.takeEarliestOf).not.toHaveBeenCalled();
+  });
+
+  it('asks for the lease duration when it retakes an event', async () => {
+    queue.findReadyPatients.mockResolvedValue([]);
+
+    await selector.takeNext();
+
+    expect(recovery.retakeExpired).toHaveBeenCalledWith({
+      token: expect.any(String),
+      expiresAt: new Date(NOW.getTime() + LEASE_DURATION),
+    });
   });
 });

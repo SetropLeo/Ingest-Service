@@ -109,3 +109,12 @@ EventSchema.index(
     partialFilterExpression: { status: 'pending' },
   },
 );
+
+/** Finds the events whose lease expired, which a crashed worker left behind. */
+EventSchema.index(
+  { leaseExpiresAt: 1 },
+  {
+    name: 'processing_by_lease_expiry',
+    partialFilterExpression: { status: 'processing' },
+  },
+);

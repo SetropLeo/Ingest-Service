@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventRecovery } from '../storage/event-recovery.js';
 import { EventQueue } from '../storage/event-queue.js';
 import { TakenEvent } from '../storage/event.schema.js';
-import { createLease } from '../storage/lease.js';
+import { createLease, Lease } from '../storage/lease.js';
 
 const PATIENTS_PER_SEARCH = 100;
 
@@ -20,6 +21,7 @@ export class EventSelector {
 
   constructor(
     private readonly queue: EventQueue,
+    private readonly recovery: EventRecovery,
     config: ConfigService,
   ) {
     this.orderingWindowInMilliseconds =
@@ -36,6 +38,12 @@ export class EventSelector {
    * @throws When MongoDB does not answer.
    */
   async takeNext(): Promise<TakenEvent | null> {
+    const abandonedEvent = await this.recovery.retakeExpired(this.newLease());
+
+    if (abandonedEvent) {
+      return abandonedEvent;
+    }
+
     const eventFromKnownPatients = await this.takeFromReadyPatients();
 
     if (eventFromKnownPatients) {
@@ -54,7 +62,7 @@ export class EventSelector {
       const event = await this.queue.takeEarliestOf(
         patientId,
         this.arrivedBefore(),
-        createLease(this.leaseDurationInMilliseconds),
+        this.newLease(),
       );
 
       if (event) {
@@ -72,6 +80,10 @@ export class EventSelector {
       this.arrivedBefore(),
       PATIENTS_PER_SEARCH,
     );
+  }
+
+  private newLease(): Lease {
+    return createLease(this.leaseDurationInMilliseconds);
   }
 
   /** Latest arrival that already waited the ordering window. */
