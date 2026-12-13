@@ -24,7 +24,7 @@ Inspired by the [C4 model](https://c4model.com/introduction) (Context → Contai
 | **Context (C1)** | `c4/c1-system-context.md` | The product as a single system, actors and external systems around it | Not created |
 | **Containers (C2)** | `c4/c2-containers.md` | The internal areas/modules and how they communicate | Not created |
 | **Deep architecture + Components (C3)** per area | `c4/<area>/architecture.md` | Full architecture per real area of the project | [backend](c4/backend/architecture.md) written; it is the only area |
-| **Practice guide** per area | `c4/<area>/practice/` | "How to write code today" — naming, folder structure, testing pattern | Not created: the backend has one small module, too little to set patterns |
+| **Practice guide** per area | `c4/<area>/practice/` | "How to write code today" — naming, folder structure, testing pattern | [backend](c4/backend/practice/README.md) written |
 | **Use cases** | `use-cases/use-case-map.md` | Map of journeys/features at use-case level | Not created |
 | **Sequences** | `sequences/README.md` | Sequence diagrams of critical flows, end to end | Not created |
 | **Data** | `data/conceptual-model.md` | Conceptual model of the product's entities | Not created |
@@ -41,4 +41,4 @@ Same discipline as [../01-overview.md](../01-overview.md) — see [../standards/
 ## 4. Open Items
 
 - **C4 "Code" level deliberately out of scope by default** — use it only when a complex part really requires it, not as a standard next level to fill for every area/component.
-- **Cross-area levels not created** (C1, C2, use cases, sequences, data, integrations, security, deployment): with one area and two small routes, they would only repeat [01-overview.md](../01-overview.md). Create each when it has content of its own; C2 is the first candidate, when the service grows beyond one application and one database.
+- **Cross-area levels not created** (C1, C2, use cases, sequences, data, integrations, security, deployment): with one area and a handful of routes, they would only repeat [01-overview.md](../01-overview.md). Create each when it has content of its own; C2 is the first candidate, when the service grows beyond one application and one database.

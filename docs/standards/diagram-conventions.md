@@ -24,6 +24,8 @@ Inspired by the [C4 model](https://c4model.com/introduction) (Context → Contai
 | Perceived experience | `<feature>/diagrams/journey.md` | `journey` (or `flowchart TD` if it does not fit) | How does the user perceive the steps? |
 | Data model | `docs/architecture/data/conceptual-model.md` | `erDiagram` or `flowchart TD` (when no field is confirmed) | Which entities exist and how do they relate? |
 
+An architecture document may also embed a `sequenceDiagram` or a `stateDiagram-v2` inside the section it illustrates, with the same meaning as in the table.
+
 ## 3. Why Each Type
 
 `flowchart` covers linear/branching processes (decision → action). `sequenceDiagram` covers ordered messages over time between actors/systems. `stateDiagram-v2` covers a state machine — what is possible from a state, not the step-by-step path to it. `journey` covers a person's subjective experience across steps. `erDiagram` covers entities and relationships, when the fields are confirmed enough not to invent attributes.
