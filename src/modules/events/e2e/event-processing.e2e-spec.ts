@@ -97,10 +97,10 @@ describe('event processing (real MongoDB)', () => {
 
     expect(indexes).toContainEqual(
       expect.objectContaining({
-        name: 'one_processing_event_per_patient',
+        name: 'one_busy_event_per_patient',
         key: { patientId: 1 },
         unique: true,
-        partialFilterExpression: { status: 'processing' },
+        partialFilterExpression: { status: { $in: ['processing', 'failed'] } },
       }),
     );
     expect(indexes).toContainEqual(
@@ -121,6 +121,13 @@ describe('event processing (real MongoDB)', () => {
         name: 'processing_by_lease_expiry',
         key: { leaseExpiresAt: 1 },
         partialFilterExpression: { status: 'processing' },
+      }),
+    );
+    expect(indexes).toContainEqual(
+      expect.objectContaining({
+        name: 'pending_by_arrival',
+        key: { receivedAt: 1 },
+        partialFilterExpression: { status: 'pending' },
       }),
     );
   });

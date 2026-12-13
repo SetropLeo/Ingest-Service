@@ -3,6 +3,7 @@ import { plainToInstance, Type } from 'class-transformer';
 import {
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsString,
   Max,
   Min,
@@ -57,6 +58,25 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1)
   EXTERNAL_SYSTEM_TIMEOUT_MS: number = 15000;
+
+  /** Wait before the second attempt of a failed event. It doubles at each attempt, up to 5 minutes. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  RETRY_DELAY_MS: number = 5000;
+
+  /** Attempts before an event is marked as `failed`. Each time a worker takes it counts, crashes included. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  MAX_ATTEMPTS: number = 10;
+
+  /** Share of the simulated calls that fail, from 0 (none) to 1 (all). It is for provoking failures. */
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  EXTERNAL_SYSTEM_FAILURE_RATE: number = 0;
 }
 
 /**

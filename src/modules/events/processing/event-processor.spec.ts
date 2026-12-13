@@ -5,6 +5,7 @@ import { ExternalSystem } from '../../../infrastructure/external-system/external
 import { EventResults } from '../storage/event-results.js';
 import { TakenEvent } from '../storage/event.schema.js';
 import { EventProcessor } from './event-processor.js';
+import { FailureHandler } from './failure-handler.js';
 
 const event: TakenEvent = {
   _id: 'event-1',
@@ -26,24 +27,29 @@ describe('EventProcessor', () => {
   const TIMEOUT = 50;
   const config = { getOrThrow: () => TIMEOUT };
   const results = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
+  const failureHandler = {
+    handle: vi.fn(),
+    hasExceededAttempts: vi.fn(),
+    failExceeded: vi.fn(),
+  };
   const processor = new EventProcessor(
     externalSystem as unknown as ExternalSystem,
     results as unknown as EventResults,
+    failureHandler as unknown as FailureHandler,
     config as unknown as ConfigService,
   );
-  const logError = vi
-    .spyOn(Logger.prototype, 'error')
-    .mockImplementation(() => undefined);
   const logWarning = vi
     .spyOn(Logger.prototype, 'warn')
     .mockImplementation(() => undefined);
 
   beforeEach(() => {
     vi.resetAllMocks();
-    logError.mockImplementation(() => undefined);
     logWarning.mockImplementation(() => undefined);
     results.complete.mockResolvedValue(true);
     results.findLatestProcessedOf.mockResolvedValue(null);
+    failureHandler.handle.mockResolvedValue(undefined);
+    failureHandler.failExceeded.mockResolvedValue(undefined);
+    failureHandler.hasExceededAttempts.mockReturnValue(false);
   });
 
   it('sends the event with its id and records the answer', async () => {
@@ -120,9 +126,8 @@ describe('EventProcessor', () => {
 
     expect(signal?.aborted).toBe(true);
     expect(results.complete).not.toHaveBeenCalled();
-    expect(logError).toHaveBeenCalledWith(
-      'Failed to process event event-1: TimeoutError (code: 23)',
-    );
+    const [, failure] = failureHandler.handle.mock.calls[0];
+    expect(failure.name).toBe('TimeoutError');
   });
 
   it('keeps the name of an AbortError that the timeout did not cause', async () => {
@@ -134,9 +139,17 @@ describe('EventProcessor', () => {
 
     await processor.process(event);
 
-    expect(logError).toHaveBeenCalledWith(
-      'Failed to process event event-1: AbortError (code: ABORT_ERR)',
-    );
+    expect(failureHandler.handle).toHaveBeenCalledWith(event, cancelled);
+  });
+
+  it('gives the event up, without calling the external system, when it was taken too many times', async () => {
+    failureHandler.hasExceededAttempts.mockReturnValue(true);
+
+    await processor.process(event);
+
+    expect(failureHandler.failExceeded).toHaveBeenCalledWith(event);
+    expect(externalSystem.process).not.toHaveBeenCalled();
+    expect(results.complete).not.toHaveBeenCalled();
   });
 
   it('warns, without failing, when the lease was lost and the result is refused', async () => {
@@ -148,7 +161,7 @@ describe('EventProcessor', () => {
     expect(logWarning).toHaveBeenCalledWith(
       'Result of event event-1 not recorded: its lease was lost',
     );
-    expect(logError).not.toHaveBeenCalled();
+    expect(failureHandler.handle).not.toHaveBeenCalled();
   });
 
   it('does not reject and does not complete the event when the call fails', async () => {
@@ -157,26 +170,18 @@ describe('EventProcessor', () => {
     await expect(processor.process(event)).resolves.toBeUndefined();
 
     expect(results.complete).not.toHaveBeenCalled();
+    expect(failureHandler.handle).toHaveBeenCalledWith(
+      event,
+      expect.objectContaining({ message: 'boom' }),
+    );
   });
 
-  it('does not reject when the answer cannot be recorded', async () => {
+  it('hands the failure to the handler when the answer cannot be recorded', async () => {
     externalSystem.process.mockResolvedValue({ result: 'ok' });
     results.complete.mockRejectedValue(new Error('boom'));
 
     await expect(processor.process(event)).resolves.toBeUndefined();
-  });
 
-  it('logs the id, the name and the code of a failure, and nothing else', async () => {
-    const failure = Object.assign(new Error('failed for patient p-secret-1'), {
-      name: 'ExternalError',
-      code: 503,
-    });
-    externalSystem.process.mockRejectedValue(failure);
-
-    await processor.process(event);
-
-    expect(logError).toHaveBeenCalledWith(
-      'Failed to process event event-1: ExternalError (code: 503)',
-    );
+    expect(failureHandler.handle).toHaveBeenCalledOnce();
   });
 });

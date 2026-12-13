@@ -6,6 +6,7 @@ import { TakenEvent } from '../storage/event.schema.js';
 import { EventResults } from '../storage/event-results.js';
 import { EventProcessor } from './event-processor.js';
 import { EventSelector } from './event-selector.js';
+import { FailureHandler } from './failure-handler.js';
 import { EventWorker } from './event-worker.js';
 
 const POLL_INTERVAL = 500;
@@ -29,6 +30,11 @@ function eventNumber(number: number): TakenEvent {
 describe('EventWorker', () => {
   const selector = { takeNext: vi.fn() };
   const results = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
+  const failureHandler = {
+    handle: vi.fn(),
+    hasExceededAttempts: vi.fn(),
+    failExceeded: vi.fn(),
+  };
   const externalSystem = { process: vi.fn() };
   const logError = vi.spyOn(Logger.prototype, 'error');
   const logWarning = vi.spyOn(Logger.prototype, 'warn');
@@ -47,6 +53,7 @@ describe('EventWorker', () => {
     const processor = new EventProcessor(
       externalSystem as unknown as ExternalSystem,
       results as unknown as EventResults,
+      failureHandler as unknown as FailureHandler,
       config as unknown as ConfigService,
     );
 
@@ -75,6 +82,7 @@ describe('EventWorker', () => {
     logWarning.mockImplementation(() => undefined);
     results.findLatestProcessedOf.mockResolvedValue(null);
     results.complete.mockResolvedValue(true);
+    failureHandler.handle.mockResolvedValue(undefined);
     finishCall = [];
     externalSystem.process.mockImplementation(
       () =>
