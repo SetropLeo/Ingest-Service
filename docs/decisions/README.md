@@ -18,8 +18,9 @@
 | [0010](0010-identify-an-event-by-its-content.md) | Identify an event by its content | Accepted | 2026-12-13 |
 | [0011](0011-test-duplicates-against-a-real-mongodb.md) | Test duplicates against a real MongoDB | Accepted, extended by [0014](0014-process-one-event-at-a-time-per-patient-in-ts-order.md) | 2026-12-13 |
 | [0012](0012-one-module-per-business-subject.md) | One module per business subject, and modules never import each other | Accepted | 2026-12-13 |
-| [0013](0013-queue-in-mongodb-worker-in-the-app.md) | Keep the queue in MongoDB, with the worker inside the application | Accepted, changed in part by [0014](0014-process-one-event-at-a-time-per-patient-in-ts-order.md) | 2026-12-13 |
+| [0013](0013-queue-in-mongodb-worker-in-the-app.md) | Keep the queue in MongoDB, with the worker inside the application | Accepted, changed in part by [0014](0014-process-one-event-at-a-time-per-patient-in-ts-order.md) and [0015](0015-call-at-least-once-record-the-outcome-once.md) | 2026-12-13 |
 | [0014](0014-process-one-event-at-a-time-per-patient-in-ts-order.md) | Process one event at a time per patient, in `ts` order | Accepted | 2026-12-13 |
+| [0015](0015-call-at-least-once-record-the-outcome-once.md) | Call the external system at least once and record the outcome once | Accepted | 2026-12-13 |
 
 ## When to Open an ADR
 

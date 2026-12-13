@@ -6,7 +6,7 @@
 
 The Ingest Service is the entry point for patient events sent by external systems (such as health record systems and monitoring devices). It accepts them over HTTP, processes them and stores the result in MongoDB so that the rest of a platform can rely on it. The data is clinical: an event must not be silently lost or counted twice, which is what the design has to guarantee.
 
-**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Each accepted event is then processed in the background: a worker inside the application takes it from the `events` collection, which is also the queue, and sends it to a simulated external system that takes 5 s ([ADR 0013](decisions/0013-queue-in-mongodb-worker-in-the-app.md)). The events of one patient run one at a time, in `ts` order; a late event is processed and flagged `outOfOrder` ([ADR 0014](decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md)). An event is identified by its content, so a repeat is stored once and counted ([ADR 0010](decisions/0010-identify-an-event-by-its-content.md)). `npm test` uses mocks, with no database; the tests that need a real MongoDB (duplicates, processing and ordering) run with `npm run test:e2e`.
+**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Each accepted event is then processed in the background: a worker inside the application takes it from the `events` collection, which is also the queue, and sends it to a simulated external system that takes 5 s ([ADR 0013](decisions/0013-queue-in-mongodb-worker-in-the-app.md)). The events of one patient run one at a time, in `ts` order; a late event is processed and flagged `outOfOrder` ([ADR 0014](decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md)). An event taken by a worker that dies is taken again when its 30 s lease expires, so the external call happens at least once and the outcome is recorded once ([ADR 0015](decisions/0015-call-at-least-once-record-the-outcome-once.md)). An event is identified by its content, so a repeat is stored once and counted ([ADR 0010](decisions/0010-identify-an-event-by-its-content.md)). `npm test` uses mocks, with no database; the tests that need a real MongoDB (duplicates, processing and ordering) run with `npm run test:e2e`.
 
 ## 2. Areas/Modules
 
@@ -34,6 +34,7 @@ Infrastructure decisions that apply to the whole service:
 | One module per business subject; modules never import each other (completes ADR 0001) | [ADR 0012](decisions/0012-one-module-per-business-subject.md) |
 | Queue in MongoDB, worker inside the application | [ADR 0013](decisions/0013-queue-in-mongodb-worker-in-the-app.md) |
 | One event at a time per patient, in `ts` order (changes ADR 0013 in part; extends ADR 0011) | [ADR 0014](decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
+| Call at least once, record the outcome once: lease, fencing, timeout, graceful shutdown (changes ADR 0013 in part) | [ADR 0015](decisions/0015-call-at-least-once-record-the-outcome-once.md) |
 
 ## 3. Roles and Permissions
 
@@ -51,6 +52,7 @@ There are no roles. Authentication and authorization are out of scope: callers a
 | 2026-12-13 | Deduplication step: an event is identified by the SHA-256 of its content, a repeat is counted in `duplicates`, and duplicate handling is tested against a real MongoDB with `npm run test:e2e`. ADRs 0010 and 0011 accepted; ADR 0011 changes ADR 0009 in part |
 | 2026-12-13 | Processing step: the `events` module (ingestion, processing, storage), a worker with 200 events at once, central validation of the environment, lint rules for module boundaries. ADRs 0012 and 0013 accepted; ADR 0012 completes ADR 0001 |
 | 2026-12-13 | Ordering step: one event at a time per patient in `ts` order, a 2 s ordering window, late events flagged `outOfOrder`, a unique partial index as the guarantee. ADR 0014 accepted; it changes ADR 0013 in part |
+| 2026-12-13 | Recovery step: a 30 s lease with a token, takeover of abandoned events, a 15 s call timeout, a 10 s drain at shutdown, `restart: unless-stopped` in Compose. ADR 0015 accepted; it changes ADR 0013 in part |
 
 ## 5. Relationship Between Areas
 
@@ -73,4 +75,4 @@ flowchart TD
 
 ## 7. Open Items
 
-- The open design questions (recovery of stuck events, failed events, shutdown, per-patient throughput) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.
+- The open design questions (failed events, per-patient throughput, clocks) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.
