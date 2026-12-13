@@ -76,7 +76,10 @@ pending ──► processing ──► processed
 | Field | Meaning |
 |---|---|
 | `status` | `pending` when stored, `processing` once a worker took it, `processed` when the answer is saved. A repeated send never changes it |
-| `startedAt` | When a worker took the event |
+| `startedAt` | When a worker took the event. After a recovery, when it was taken the last time |
+| `attempts` | Times a worker took the event. `2` or more means an earlier worker did not finish |
+| `leaseExpiresAt` | Until when the worker that took the event owns it |
+| `leaseToken` | Unique code of that ownership. Only the worker that holds it can record the result |
 | `processedAt` | When the processing finished |
 | `outcome` | What the external system answered |
 | `outOfOrder` | Saved with the outcome: `true` when a newer event (larger `ts`) of the same patient had already been processed, `false` otherwise. Events not yet processed do not have it |
@@ -90,6 +93,7 @@ Indexes of the `events` collection, all created by the application:
 | `one_processing_event_per_patient` | `patientId`, unique, only where `status` is `processing` | One event at a time per patient |
 | `patient_status_ts_id` | `patientId`, `status`, `ts`, `_id` | The earliest pending event of a patient, and the latest processed one |
 | `pending_by_patient_and_arrival` | `patientId`, `receivedAt`, only where `status` is `pending` | Listing the patients that have waited long enough |
+| `processing_by_lease_expiry` | `leaseExpiresAt`, only where `status` is `processing` | Finding events whose worker died |
 
 An index of an earlier version, `status_1_ts_1`, is no longer used and is not dropped by the application. To remove it from an existing database, run `db.events.dropIndex('status_1_ts_1')`, or `docker compose down -v` to clear local data. A database that already has two events of one patient in `processing` cannot get the unique index, and the application does not start.
 
@@ -116,12 +120,26 @@ Limits of this ordering:
 - A late event is flagged but does not correct what was already processed.
 - Listing the ready patients reads one index entry per patient with pending events, not per event. With 3,000 such patients it took about 6 ms; with many more it takes proportionally longer, and an operation is cut at 1 second.
 
+#### Crashes and shutdown
+
+A worker owns an event through a lease: taking it writes `leaseExpiresAt` (now plus `LEASE_DURATION_MS`), a new `leaseToken` and one more `attempts`. The lease is fixed, not renewed, and uses the clock of each machine.
+
+| What happens | What the service does |
+|---|---|
+| A worker dies (`SIGKILL`, out of memory, power loss) | Its events stay in `processing`, so the patient stays busy and no later event of the patient goes first. When the lease expires, any worker takes the event over in one atomic update that replaces the token. Expired leases are tried before pending events. After a hard kill, the affected patients wait up to `LEASE_DURATION_MS` (30 s) |
+| A worker comes back after its lease was taken over | Its result is refused: the update matches the event only with its own token. The warning log names the event id. The event is not changed |
+| Two workers try to take over the same event | One update wins. The other gets nothing |
+| The external call fails or takes longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` (15 s, cancelled with an abort signal) | There is no retry yet: the event stays in `processing`, and is taken again when its lease expires, with no limit on attempts and no `failed` status |
+| `SIGTERM` (deploy, `docker compose stop`) | The worker stops taking events and waits up to 10 s for the running ones to record their results, before the database connection closes. Events still running after 10 s are left to their lease. Compose gives the container 15 s (`stop_grace_period`) |
+| The process dies inside the container | `restart: unless-stopped` starts the container again. It does not restart a container stopped by hand, including `docker kill` and `docker compose stop` |
+
+What is guaranteed: the external call happens at least once, and the result is recorded once. If a worker dies after the call and before recording, the call is repeated by the next worker. Every call carries the event `id`, so a real external system can ignore the repeat. A lease is always longer than the call timeout, and the application does not start otherwise.
+
 Current limitations:
 
-- Nothing recovers events if the process stops: those in `processing` stay there.
-- Nothing is drained at shutdown: the worker only stops taking events and does not wait for the ones running, which stay in `processing`.
-- A failed call to the external system is not retried and there is no `failed` status: the event stays in `processing`.
-- Data stored before this change has no `status`, so it is never processed. To clear local data, run `docker compose down -v`.
+- A failed call to the external system is not retried on purpose and there is no `failed` status. It waits for its lease, up to 30 s, and runs again.
+- A patient whose worker died waits up to 30 s. A shorter lease makes it more likely to take an event from a worker that is only slow.
+- Data stored by an earlier version has no `status`, or no lease while `processing`, so it is never processed or recovered. To clear local data, run `docker compose down -v`.
 
 ### Duplicates
 
@@ -158,14 +176,30 @@ curl -i http://localhost:3000/v1/healthz
 npm test
 ```
 
-The tests call the routes over HTTP with the MongoDB health check and the event repository mocked, so they need neither Docker nor a database. They also cover how the identity of an event is derived, the validation of the environment, the simulated external system, and the worker (concurrency limit, taking the next event without waiting, surviving a database error or a failing event, stopping at shutdown), the choice of the next patient (a list used one by one, a check at every take, moving on when a patient is busy), how a take handles a busy patient, and when an event counts as out of order. They cover `GET /v1/livez` answering `200` even when MongoDB is down without calling the check, `GET /v1/healthz` answering `200` and `503`, and `POST /events` and `POST /v1/events` with the repository mocked: `202`, each reason for `400`, `503` when storing fails, and a log of that failure without clinical data.
+`npm test` uses mocks and needs neither Docker nor a database. It covers:
+
+| Subject | What the tests check |
+|---|---|
+| Routes | `GET /v1/livez` answers `200` even when MongoDB is down, without calling the check. `GET /v1/healthz` answers `200` and `503`. `POST /events` and `POST /v1/events` answer `202`, give a `400` for each invalid input and `503` when storing fails, and log that failure without clinical data |
+| Identity and environment | How the identity of an event is derived, and the validation of the environment |
+| External system | The simulated system: it answers after the delay and is cancelled by its signal |
+| Worker | The concurrency limit, waiting for the running events at shutdown up to a limit, taking the next event without waiting, surviving a database error or a failing event, stopping at shutdown |
+| Leases and timeout | A recovered event is tried first, a result is refused after a lost lease, the call timeout is told from other failures |
+| Ordering | The next patient is chosen from a list used one by one, with a check at every take, moving on when a patient is busy. A take handles a busy patient. When an event counts as out of order |
 
 ```bash
 docker compose up -d mongo
 npm run test:e2e
 ```
 
-These tests run the application against a real MongoDB. For duplicate events: 50 simultaneous sends, other notation of the same event, and events that differ. For processing, with a fake external system: the indexes exist once the application is up, an event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`, `POST` answers fast while every slot is busy, and two instances on one database call the external system exactly once per event. For ordering, with a small `ORDERING_WINDOW_MS`: shuffled events of one patient are processed in `ts` order, three instances never run two events of a patient together, different patients run together while one has a backlog, a late event is processed and flagged, a tie of `ts` is broken by the id, and the earliest event goes first even when only a newer one finished waiting. They use a database of their own, created for the run and dropped at the end, never `ingest`. They read the MongoDB address from `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`) and fail with an error if it is not reachable.
+These tests run the application against a real MongoDB, in a database of their own that is created for the run and dropped at the end, never `ingest`. They read the address from `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`) and fail with an error if it is not reachable.
+
+| Subject | What the tests check |
+|---|---|
+| Duplicate events | 50 simultaneous sends, other notation of the same event, and events that differ |
+| Processing, with a fake external system | The indexes exist once the application is up. An event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`. `POST` answers fast while every slot is busy. Two instances on one database call the external system once per event |
+| Ordering, with a small `ORDERING_WINDOW_MS` | Shuffled events of one patient are processed in `ts` order. Three instances never run two events of a patient together. Different patients run together while one has a backlog. A late event is processed and flagged. A tie of `ts` is broken by the id. The earliest event goes first even when only a newer one finished waiting |
+| Recovery | An abandoned event is processed with `attempts: 2`. A valid lease is not taken. A worker that lost its lease cannot record its result. Two instances racing for an abandoned event call the system once. A later event does not pass an abandoned one. Closing the application leaves no event in `processing` |
 
 ## Configuration
 
@@ -179,8 +213,10 @@ The application reads these variables from the environment and from a `.env` fil
 | `WORKER_POLL_INTERVAL_MS` | No | `500` | Wait before looking again when no event is pending |
 | `EXTERNAL_SYSTEM_DELAY_MS` | No | `5000` | Duration of the simulated call to the external system |
 | `ORDERING_WINDOW_MS` | No | `2000` | Time an event waits after it is received, so one that arrives late can still be put in order. `0` or more |
+| `LEASE_DURATION_MS` | No | `30000` | How long a worker owns an event it took. Must be longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` |
+| `EXTERNAL_SYSTEM_TIMEOUT_MS` | No | `15000` | Longest wait for the external system before the call is cancelled |
 
-All variables are validated at startup. A missing or invalid one stops the application with a message that names the variable and never prints its value.
+All variables are validated at startup. A `LEASE_DURATION_MS` that is not longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` is also refused, with a message naming both. A missing or invalid one stops the application with a message that names the variable and never prints its value.
 
 ## Scripts
 
