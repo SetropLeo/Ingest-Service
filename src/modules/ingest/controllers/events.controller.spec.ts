@@ -10,10 +10,10 @@ import {
   it,
   vi,
 } from 'vitest';
-import { configureApp } from '../../app.setup.js';
+import { configureApp } from '../../../app.setup.js';
 import { EventsController } from './events.controller.js';
-import { EventsRepository } from './events.repository.js';
-import { IngestService } from './ingest.service.js';
+import { EventsRepository } from '../repositories/events.repository.js';
+import { IngestService } from '../services/ingest.service.js';
 
 const validEvent = {
   patientId: 'p-secret-1',
@@ -24,7 +24,7 @@ const validEvent = {
 
 describe('EventsController', () => {
   let app: INestApplication;
-  const repository = { create: vi.fn() };
+  const repository = { store: vi.fn() };
   const logger = {
     log: vi.fn(),
     error: vi.fn(),
@@ -49,8 +49,8 @@ describe('EventsController', () => {
   });
 
   beforeEach(() => {
-    repository.create.mockReset();
-    repository.create.mockResolvedValue('64b7f0c2a1b2c3d4e5f60718');
+    repository.store.mockReset();
+    repository.store.mockResolvedValue(undefined);
     Object.values(logger).forEach((fn) => fn.mockClear());
   });
 
@@ -65,13 +65,36 @@ describe('EventsController', () => {
         .send(validEvent);
 
       expect(response.status).toBe(202);
-      expect(response.body).toEqual({ id: '64b7f0c2a1b2c3d4e5f60718' });
-      expect(repository.create).toHaveBeenCalledWith({
+      expect(response.body).toEqual({
+        id: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+      expect(repository.store).toHaveBeenCalledWith({
+        _id: response.body.id,
         ...validEvent,
         ts: new Date('2026-12-12T10:00:00Z'),
         receivedAt: expect.any(Date),
       });
     });
+  });
+
+  it('answers the same id for the same event sent again', async () => {
+    const send = () =>
+      request(app.getHttpServer()).post('/events').send(validEvent);
+
+    const [first, second] = [await send(), await send()];
+
+    expect(second.status).toBe(202);
+    expect(second.body.id).toBe(first.body.id);
+  });
+
+  it('answers another id for another event', async () => {
+    const send = (body: object) =>
+      request(app.getHttpServer()).post('/events').send(body);
+
+    const first = await send(validEvent);
+    const second = await send({ ...validEvent, type: 'spo2' });
+
+    expect(second.body.id).not.toBe(first.body.id);
   });
 
   it('keeps the content of data untouched', async () => {
@@ -85,7 +108,7 @@ describe('EventsController', () => {
       .send(body);
 
     expect(response.status).toBe(202);
-    const stored = repository.create.mock.calls[0][0].data;
+    const stored = repository.store.mock.calls[0][0].data;
     expect(JSON.stringify(stored)).toBe(data);
   });
 
@@ -95,7 +118,7 @@ describe('EventsController', () => {
       .send({ ...validEvent, data: {} });
 
     expect(response.status).toBe(202);
-    expect(repository.create.mock.calls[0][0].data).toEqual({});
+    expect(repository.store.mock.calls[0][0].data).toEqual({});
   });
 
   describe('returns 400 and stores nothing', () => {
@@ -128,7 +151,7 @@ describe('EventsController', () => {
         .send(body);
 
       expect(response.status).toBe(400);
-      expect(repository.create).not.toHaveBeenCalled();
+      expect(repository.store).not.toHaveBeenCalled();
     });
 
     it('does not echo the values sent', async () => {
@@ -145,7 +168,7 @@ describe('EventsController', () => {
     beforeEach(() => {
       const error = new Error('E11000 dup key {"patientId":"p-secret-1"}');
       error.name = 'MongoServerError';
-      repository.create.mockRejectedValue(error);
+      repository.store.mockRejectedValue(error);
     });
 
     it('returns 503', async () => {

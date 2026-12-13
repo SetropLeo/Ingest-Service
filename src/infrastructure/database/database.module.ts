@@ -8,11 +8,11 @@ import { MongooseModule } from '@nestjs/mongoose';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         uri: config.getOrThrow<string>('MONGODB_URI'),
-        // Durable writes: acknowledged only after the journal. See ADR 0004.
+        // Writes are acknowledged only after they reach the disk.
         writeConcern: { w: 'majority', journal: true },
-        // Fast failure: fail at once while disconnected. See ADR 0004.
+        // Fails at once while disconnected, instead of waiting in memory.
         bufferCommands: false,
-        // Fast failure: 1 s per stage, all three needed. See ADR 0004.
+        // Each limit covers a different stage, so all three are needed.
         serverSelectionTimeoutMS: 1000,
         connectTimeoutMS: 1000,
         socketTimeoutMS: 1000,

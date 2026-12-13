@@ -18,7 +18,7 @@ export class CreateEventDto {
   @IsObject()
   data: Record<string, unknown>;
 
-  // Both validators are needed; removing either lets invalid timestamps through. See ADR 0007.
+  // IsRFC3339 requires a time zone; IsISO8601 refuses dates that do not exist.
   @IsRFC3339()
   @IsISO8601({ strict: true })
   ts: string;

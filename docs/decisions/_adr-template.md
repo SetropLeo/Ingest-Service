@@ -1,6 +1,6 @@
 # NNNN — {{Short decision title, in the infinitive/affirmative, e.g. "Adopt X instead of Y"}}
 
-> Status: {{Proposed | Accepted | Accepted, with accepted risk | Superseded (see ADR NNNN) | Rejected}} · Date: {{YYYY-MM-DD}}
+> Status: {{Proposed | Accepted | Accepted, with accepted risk | Rejected}}. Once accepted, the status is never edited; a later ADR records a change and links back, and the index in `README.md` shows the relation · Date: {{YYYY-MM-DD}}
 
 ## Context
 
