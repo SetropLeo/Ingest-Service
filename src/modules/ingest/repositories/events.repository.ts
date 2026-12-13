@@ -9,7 +9,12 @@ const DUPLICATE_KEY_ERROR_CODE = 11000;
 export class EventsRepository {
   constructor(@InjectModel(Event.name) private readonly model: Model<Event>) {}
 
-  // Stores the event once; a repeat is only counted. See ADR 0010.
+  /**
+   * Stores an event once. A repeated event is only counted.
+   *
+   * @param event - Event to store, identified by `_id`.
+   * @throws When MongoDB does not confirm the write.
+   */
   async store(event: NewEvent): Promise<void> {
     try {
       await this.model.create(event);
@@ -22,7 +27,7 @@ export class EventsRepository {
         throw error;
       }
 
-      // Must be awaited: this journaled write proves the first one is durable too.
+      // Awaited because its confirmation proves the first write is on disk too.
       await this.countDuplicate(event._id);
     }
   }

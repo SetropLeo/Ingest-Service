@@ -14,6 +14,13 @@ export class IngestService {
 
   constructor(private readonly repository: EventsRepository) {}
 
+  /**
+   * Stores an event received from a sender.
+   *
+   * @param dto - Validated request body.
+   * @returns The id of the event, the same one when it is sent again.
+   * @throws ServiceUnavailableException when the event could not be stored.
+   */
   async accept(dto: CreateEventDto): Promise<{ id: string }> {
     try {
       const event = this.toNewEvent(dto);
@@ -37,7 +44,7 @@ export class IngestService {
     };
   }
 
-  // Error messages can carry clinical data: log only name and code. See ADR 0008.
+  /** Logs only the name and code, because error messages can carry clinical data. */
   private logStorageFailure(error: unknown): void {
     const storageError = error as { name?: string; code?: string | number };
     const errorName = storageError.name;

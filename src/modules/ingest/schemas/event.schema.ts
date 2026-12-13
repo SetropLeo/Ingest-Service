@@ -1,9 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 
-// minimize: false stores `data: {}` as sent instead of dropping it. See ADR 0007.
+// Without `minimize: false`, Mongoose would drop an empty `data`.
 @Schema({ collection: 'events', minimize: false, versionKey: false })
 export class Event {
-  // Content hash, so the unique _id index rejects a repeated event. See ADR 0010.
+  /** Hash of the content, so MongoDB refuses a repeated event. */
   @Prop({ type: String })
   _id: string;
 
@@ -22,12 +22,12 @@ export class Event {
   @Prop({ required: true })
   receivedAt: Date;
 
-  // Times the same event arrived again after the first.
+  /** Times the same event arrived again after the first. */
   @Prop({ default: 0 })
   duplicates: number;
 }
 
-// `duplicates` is left out: the schema starts it at 0.
+/** Event to be stored. The schema starts `duplicates` at 0. */
 export type NewEvent = Omit<Event, 'duplicates'>;
 
 export const EventSchema = SchemaFactory.createForClass(Event);
