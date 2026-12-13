@@ -6,7 +6,7 @@
 
 The Ingest Service is the entry point for patient events sent by external systems (such as health record systems and monitoring devices). It accepts them over HTTP, processes them and stores the result in MongoDB so that the rest of a platform can rely on it. The data is clinical: an event must not be silently lost or counted twice, which is what the design has to guarantee.
 
-**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Events are accepted and stored, not processed, and duplicates are not detected. Tests use mocks, with no database.
+**Current state:** a NestJS application that runs in Docker next to a MongoDB container. It accepts events on `POST /events` (also `POST /v1/events`) and answers `202` only after they are written to disk. It also has `GET /v1/livez` and `GET /v1/healthz`. Events are accepted and stored, not processed. An event is identified by its content, so a repeat is stored once and counted ([ADR 0010](decisions/0010-identify-an-event-by-its-content.md)). `npm test` uses mocks, with no database; the duplicate tests run against a real MongoDB with `npm run test:e2e`.
 
 ## 2. Areas/Modules
 
@@ -29,6 +29,8 @@ Infrastructure decisions that apply to the whole service:
 | Refuse invalid input instead of changing it | [ADR 0007](decisions/0007-refuse-input-instead-of-changing-it.md) |
 | Keep clinical data out of logs and error answers | [ADR 0008](decisions/0008-keep-clinical-data-out-of-logs-and-errors.md) |
 | Test with mocks, without a real database | [ADR 0009](decisions/0009-test-with-mocks.md) |
+| Identify an event by its content, so a repeat is stored once | [ADR 0010](decisions/0010-identify-an-event-by-its-content.md) |
+| Test duplicates against a real MongoDB (changes ADR 0009 in part) | [ADR 0011](decisions/0011-test-duplicates-against-a-real-mongodb.md) |
 
 ## 3. Roles and Permissions
 
@@ -43,6 +45,7 @@ There are no roles. Authentication and authorization are out of scope: callers a
 | 2026-12-12 | Health check step: `GET /v1/livez`, `GET /v1/healthz`, a Compose health check and the first tests, with mocks |
 | 2026-12-12 | Event step: `POST /events` validates and stores events with a durable write, `503` when MongoDB fails. ADR 0004 accepted |
 | 2026-12-13 | ADRs 0005 to 0009 accepted: health routes, versioning, input refusal, clinical data in logs, tests with mocks |
+| 2026-12-13 | Deduplication step: an event is identified by the SHA-256 of its content, a repeat is counted in `duplicates`, and duplicate handling is tested against a real MongoDB with `npm run test:e2e`. ADRs 0010 and 0011 accepted; ADR 0011 changes ADR 0009 in part |
 
 ## 5. Relationship Between Areas
 
@@ -64,4 +67,4 @@ flowchart TD
 
 ## 7. Open Items
 
-- The open design questions (queue, duplicates, late events, failed events, tests against a real MongoDB) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.
+- The open design questions (queue, late events, failed events, ordering tests) are in [backend architecture §9](architecture/c4/backend/architecture.md#9-open-items). They were not duplicated here.

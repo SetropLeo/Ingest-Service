@@ -2,13 +2,13 @@
 
 > Deep architecture of the only area of the Ingest Service. Part of [01-overview.md](../../../01-overview.md). Decisions behind it: [ADRs](../../../decisions/README.md).
 
-**State of this document.** Today the backend accepts events and stores them in MongoDB, and exposes `GET /v1/livez` and `GET /v1/healthz`. Stored events are not processed, duplicates are not detected, and there is no index. Tests use mocks, no database. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
+**State of this document.** Today the backend accepts events and stores them in MongoDB, and exposes `GET /v1/livez` and `GET /v1/healthz`. Stored events are not processed. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The only index is the one on `_id`. `npm test` uses mocks, no database; the duplicate tests use a real MongoDB. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
 
 ## 1. Purpose and Scope
 
 The backend accepts patient events from external systems over HTTP, processes them and stores the result in MongoDB. It is the whole service: there is no other area, no user interface and no authentication ([01-overview.md §3](../../../01-overview.md#3-roles-and-permissions)).
 
-Only acceptance and storage exist today ([§5](#5-communication-with-other-areas)). Processing is not built, and the design of duplicates, order and failures is not decided; the questions are in [§9](#9-open-items).
+Only acceptance and storage exist today ([§5](#5-communication-with-other-areas)). Processing is not built, and the design of order and failures is not decided; the questions are in [§9](#9-open-items).
 
 ## 2. Technology Stack
 
@@ -34,7 +34,7 @@ Rules are in [ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-
 
 **Today:** `src/main.ts` creates the application from `AppModule`, applies `configureApp` from `src/app.setup.ts` (URI versioning and shutdown hooks, shared with the tests) and listens on `PORT` (default `3000`). `configureApp` also installs the global `ValidationPipe`. `AppModule` imports `ConfigModule` (global), `HealthModule` and `IngestModule`. Both modules import `DatabaseModule` explicitly. `src/infrastructure/database/`, `src/modules/health/` and `src/modules/ingest/` exist.
 
-`src/modules/ingest/` has one responsibility per file: `events.controller.ts` receives and answers, `ingest.service.ts` converts the event and turns a storage failure into `503`, `events.repository.ts` is the only file that knows Mongoose, `dto/create-event.dto.ts` holds the validation rules and `schemas/event.schema.ts` the stored shape.
+`src/modules/ingest/` has one responsibility per file: `events.controller.ts` receives and answers, `ingest.service.ts` converts the event and turns a storage failure into `503`, `events.repository.ts` is the only file that knows Mongoose and handles the repeat of an event, `event-identity.ts` derives the identity of an event from its content, `dto/create-event.dto.ts` holds the validation rules and `schemas/event.schema.ts` the stored shape. `ingest.service.ts` also calls `eventIdentity` to get the `id`.
 
 ```mermaid
 flowchart TD
@@ -55,16 +55,21 @@ flowchart TD
 
 | Field | Type | Notes |
 |---|---|---|
-| `_id` | ObjectId | Created by MongoDB. Its string form is the `id` returned to the sender |
+| `_id` | string | SHA-256 of the content (64 hex characters), computed by the service. It is the `id` returned to the sender ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)) |
 | `patientId` | string | As sent |
 | `type` | string | As sent |
 | `data` | object | As sent, including `{}` and keys with `$` or `.` |
 | `ts` | date | The sender's time, converted from RFC 3339 |
-| `receivedAt` | date | The server's time when the event was accepted |
+| `receivedAt` | date | The server's time when the event was accepted the first time. A repeat does not change it |
+| `duplicates` | number | Times the same event arrived again after the first. 0 for an event sent once |
 
-The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). There is no index yet. Indexes and the `status` of an event belong to later steps.
+The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). The only index is the unique one MongoDB keeps on `_id`; it is what refuses a second copy of an event. Other indexes and the `status` of an event belong to later steps. Documents stored before the deduplication step have an ObjectId as `_id`.
 
-Two exceptions to "stored as sent" (`ts` in milliseconds, and the keys `__proto__` and `constructor` removed from `data`) are in [ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md).
+Three exceptions to "stored as sent":
+
+- `ts` is kept in milliseconds ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). The identity of an event still uses the digits below the millisecond.
+- The keys `__proto__` and `constructor` are removed from `data` by NestJS ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)).
+- JSON numbers beyond the safe precision of JavaScript are rounded when the body is parsed, for example `12345678901234567890` becomes `12345678901234567000` ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)).
 
 A missing `MONGODB_URI` stops startup at once with a message naming the variable. An empty one is rejected by the driver as an invalid connection string, after the library's retries (25 s measured).
 
@@ -74,7 +79,7 @@ If MongoDB is unreachable at startup, the application retries and exits with cod
 
 The backend is the only area, so there is no area-to-area communication. External senders call it over HTTP. The routes are `POST /events`, `POST /v1/events`, `GET /v1/livez` and `GET /v1/healthz`; any other request returns `404`. It calls no external system.
 
-**Event endpoint.** `POST /events` accepts one event and answers `202` with its `id` only after the write was confirmed in the journal ([ADR 0004](../../../decisions/0004-acknowledge-events-after-durable-write.md)). It is served on `/events` and `/v1/events` by one controller ([ADR 0006](../../../decisions/0006-version-in-the-url-declared-by-each-controller.md)). The fields, rules and response table (`202`, `400`, `413`, `503`) are in the [README](../../../../README.md#events); the refusal rules are in [ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md).
+**Event endpoint.** `POST /events` accepts one event and answers `202` with its `id` only after the write was confirmed in the journal ([ADR 0004](../../../decisions/0004-acknowledge-events-after-durable-write.md)). It is served on `/events` and `/v1/events` by one controller ([ADR 0006](../../../decisions/0006-version-in-the-url-declared-by-each-controller.md)). A repeat of an event gets `202` with the same `id`: the repository inserts, and on error 11000 it adds 1 to `duplicates` and waits for that update before answering ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The fields, rules and response table (`202`, `400`, `413`, `503`) are in the [README](../../../../README.md#events), and the rules for duplicates are in the [README](../../../../README.md#duplicates); the refusal rules are in [ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md).
 
 `GET /v1/livez` and `GET /v1/healthz` are liveness and readiness ([ADR 0005](../../../decisions/0005-separate-liveness-from-readiness.md)). The Compose health check of `api` calls `/v1/healthz`.
 
@@ -88,14 +93,23 @@ Events are clinical data and are kept out of logs and error answers ([ADR 0008](
 
 ## 7. Testing
 
-`npm test` runs Vitest. Spec files sit next to the code (`*.spec.ts`) and are excluded from the build. Tests call the routes over HTTP and need no Docker or database. They run in about a second (27 tests).
+`npm test` runs Vitest. Spec files sit next to the code (`*.spec.ts`) and are excluded from the build. Tests call the routes over HTTP and need no Docker or database. They run in about a second (48 tests). `npm run test:e2e` is separate and runs the duplicate tests against a real MongoDB ([ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md)).
 
 | Spec | Covers |
 |---|---|
 | `src/modules/health/health.controller.spec.ts` | `GET /v1/livez` returns `200` while the mocked ping is down, without calling it; `GET /v1/healthz` returns `200` when the ping is up and `503` when it is down. `MongooseHealthIndicator` is mocked |
-| `src/modules/ingest/events.controller.spec.ts` | `202` with the `id` on both addresses; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
+| `src/modules/ingest/event-identity.spec.ts` | The identity is a SHA-256 hex digest. It is the same when only the key order, the time zone or the notation of `ts` differ. It differs for any other change, including digits of `ts` below the millisecond and the order of an array. Deeply nested data does not throw |
+| `src/modules/ingest/events.controller.spec.ts` | `202` with the `id` (a 64-character hash) on both addresses; the same `id` for the same event sent again and another `id` for another event; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
 
-In the event tests the repository is mocked and returns an id or throws. Why mocks, and what they leave unproven: [ADR 0009](../../../decisions/0009-test-with-mocks.md). The other checks are `npm run build` and `npm run lint`.
+In the event tests the repository is mocked and returns or throws.
+
+`npm run test:e2e` runs `src/modules/ingest/events.e2e-spec.ts` (excluded from the build) against a real MongoDB. It needs the Compose `mongo`, uses a database of its own per run, dropped at the end, and reads `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`).
+
+| Spec | Covers |
+|---|---|
+| `src/modules/ingest/events.e2e-spec.ts` | 50 simultaneous sends give 50 `202`, one `id`, one document and `duplicates: 49`; the first arrival is left untouched by a repeat; a different notation of the same event is one document; a different `patientId`, `type`, `ts`, `data` or array order, or a difference below the millisecond, gives separate documents. The failure of the `duplicates` update is not covered |
+
+Why mocks elsewhere, and what they leave unproven: [ADR 0009](../../../decisions/0009-test-with-mocks.md); why duplicates are the exception: [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md). The other checks are `npm run build` and `npm run lint`.
 
 ## 8. Deploy and Environments
 
@@ -114,7 +128,8 @@ Nest shutdown hooks are enabled in `src/app.setup.ts`, so on `SIGTERM` the appli
 ## 9. Open Items
 
 - **Queue for accepted events.** Keep the queue in MongoDB (one write accepts and enqueues, but workers must poll) or use a dedicated broker (scales further, but adds a component and a loss window between its write and the database write)?
-- **Tests against a real MongoDB.** When deduplication is built, do those few tests run against a real MongoDB (needs Docker, slower), or are they left out and the risk documented? See [ADR 0009](../../../decisions/0009-test-with-mocks.md).
-- **What makes two events the same?** The payload (`patientId`, `type`, `data`, `ts`) has no identifier. Hash of its content (a retry with a changed `ts` looks new), or a key supplied by the sender (the payload has none today)?
+- **Ordering tests.** When ordering is built, do its tests run against a real MongoDB (needs Docker, slower), or are they left out and the risk documented? See [ADR 0009](../../../decisions/0009-test-with-mocks.md) and [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md).
+- **Deeply nested `data`.** `data` nested about 250 levels deep is refused by MongoDB and answered with `503`, so the sender would retry forever, although `400` would be right. 150 levels are accepted. Should the depth be limited with a `400`?
+- **Failure of the `duplicates` update.** The path where that update fails and should lead to `503` is not covered by any check. See [ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md).
 - **Late events.** If an event arrives after a newer one of the same patient was processed, wait a short window before processing, or process it anyway and mark it out of order?
 - **Failed events.** Does a permanently failed event block that patient's next events (protects the sequence) or are they skipped (keeps availability, may give a wrong state)?

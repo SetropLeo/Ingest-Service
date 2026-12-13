@@ -14,7 +14,9 @@
 | [0006](0006-version-in-the-url-declared-by-each-controller.md) | Put the version in the URL, declared by each controller | Accepted | 2026-12-13 |
 | [0007](0007-refuse-input-instead-of-changing-it.md) | Refuse invalid input instead of silently changing it | Accepted | 2026-12-13 |
 | [0008](0008-keep-clinical-data-out-of-logs-and-errors.md) | Keep clinical data out of logs and error answers | Accepted | 2026-12-13 |
-| [0009](0009-test-with-mocks.md) | Test with mocks, without a real database | Accepted | 2026-12-13 |
+| [0009](0009-test-with-mocks.md) | Test with mocks, without a real database | Accepted, changed in part by [0011](0011-test-duplicates-against-a-real-mongodb.md) | 2026-12-13 |
+| [0010](0010-identify-an-event-by-its-content.md) | Identify an event by its content | Accepted | 2026-12-13 |
+| [0011](0011-test-duplicates-against-a-real-mongodb.md) | Test duplicates against a real MongoDB | Accepted | 2026-12-13 |
 
 ## When to Open an ADR
 
@@ -27,4 +29,8 @@ Minor tool and setting choices stay in the area document (`../architecture/c4/<a
 
 ## Numbering
 
-Sequential, never reused — an ADR is never renumbered, even if its status changes to "Superseded" by a later ADR (the old ADR stays, with a note linking to what replaced it).
+Sequential, never reused — an ADR is never renumbered.
+
+## Accepted ADRs Are Not Edited
+
+An accepted ADR is never edited: not its text, title, status, counts or open items. When something changes, a new ADR records the change and links to the old one. The old ADR stays as it was written, and this index shows the relation in the Status column (for example "Accepted, changed in part by 0011"). The index is not an ADR and is kept current. An ADR that is still unmerged can be finished before it is published; after that it is frozen too.
