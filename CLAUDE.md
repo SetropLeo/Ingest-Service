@@ -9,7 +9,7 @@ For any task that changes something in this repository (documentation, the `.cla
 | Agent | Covers |
 |---|---|
 | [`backend-developer`](.claude/agents/backend-developer.md) | Implements a bug fix, feature or improvement whose category and description are defined, validates it, commits and opens the pull request against `master` |
-| [`docs-architect`](.claude/agents/docs-architect.md) | Architecture documentation: `docs/01-overview.md`, `docs/architecture/**`, `docs/decisions/**`, `docs/standards/**`, `docs/research/**` |
+| [`docs-architect`](.claude/agents/docs-architect.md) | Architecture documentation: `docs/01-overview.md`, `docs/architecture/**`, `docs/decisions/**`, `docs/standards/**` |
 
 The `description` of each agent and skill already triggers it from a natural-language request. This file documents only the **order in which they are chained**, which no `description` covers alone.
 
@@ -24,14 +24,13 @@ Before investigating code, opening a branch or delegating, find out what the doc
 | Question / request | Where to read |
 |---|---|
 | I don't know which area or module | [`docs/README.md`](docs/README.md), then [`docs/01-overview.md`](docs/01-overview.md) §2 |
-| Visible behavior, business rule, who can do what | [`docs/features/README.md`](docs/features/README.md) → `<journey>/overview.md` → `<feature>/{README,rules,permissions}.md` |
+| Visible behavior, business rule, who can do what | `docs/features/README.md` (created with the first journey; none exists yet) → `<journey>/overview.md` → `<feature>/{README,rules,permissions}.md` |
 | How two journeys relate | `docs/features/system-map.md` and `<journey>/diagrams/interactions.md` (created by `docs-features-diagramming` once journeys exist) |
 | How an area is built internally | `docs/architecture/c4/<area>/architecture.md` (use the `§N` anchors) |
 | System context and containers | [`docs/architecture/`](docs/architecture/) (C1 and C2 when they exist) |
 | Why something is the way it is (and whether it can change) | [`docs/decisions/README.md`](docs/decisions/README.md) → ADR `NNNN` |
 | How to write code inside the architecture | `docs/architecture/c4/<area>/practice/README.md` → numbered file |
 | Naming, diagram and documentation conventions | [`docs/standards/`](docs/standards/) |
-| Market or technical research | [`docs/research/`](docs/research/) |
 | Confirm what the documentation claims | the code (once it exists) |
 
 The documentation describes the state in which it was written. When it disagrees with the code, the code wins and the divergence goes into the report. An accepted ADR is never reversed silently: ask the user first.
@@ -45,7 +44,7 @@ Each flow is a chain of existing agents and skills. Never reimplement the orches
 2. `backend-developer` with category `docs`: creates the branch from `origin/master` over the files already written, commits them and opens the pull request against `master`. It does not rewrite the content of the documents.
 
 ### Flow B: new user story (capability that does not exist yet)
-1. `docs-features-scaffold-journey`: creates the journey in `docs/features/` if it does not exist yet.
+1. `docs-features-scaffold-journey`: creates the journey in `docs/features/` if it does not exist yet, and the folder with its catalog when it is missing.
 2. `general-writing-user-story`: writes the feature files (README, user story, rules, permissions, flow text).
 3. `docs-features-diagramming`: adds the Mermaid diagrams.
 

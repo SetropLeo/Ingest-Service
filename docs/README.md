@@ -10,25 +10,21 @@ docs/
 ├── 01-overview.md            ← purpose, area, decisions that apply to the whole service
 ├── standards/                ← conventions readable by anyone on the team
 ├── decisions/                ← ADRs (Architecture Decision Records)
-├── architecture/             ← structured architecture; c4/backend/ holds the backend document
-├── features/                 ← user stories/journeys (structure + templates, no journey yet)
-└── research/                 ← market/technical research (no entry yet)
+└── architecture/             ← structured architecture; c4/backend/ holds the backend document
 ```
 
 ## 1. How to Navigate
 
-Documentation goes from **product vision** → **structured architecture** → **journey** → **feature**, with a side track of **decisions** and **conventions**. Each layer answers a different question:
+Documentation goes from **product vision** → **structured architecture**, with a side track of **decisions** and **conventions**. Each layer answers a different question:
 
 | Question | Where to go |
 |---|---|
 | "What is the Ingest Service, why does it exist, what are its areas/modules?" | [01-overview.md](01-overview.md) |
 | "How is the system organized as a whole — containers, use cases, data, permissions?" | [architecture/](architecture/) |
-| "What are the user story, rules, permissions and test scenarios of a specific feature?" | [features/](features/) |
 | "Why did we decide X instead of Y, and what does that imply?" | [decisions/](decisions/) |
 | "What is the naming/diagram/documentation convention of the project?" | [standards/](standards/) |
 | "How is an area/module organized internally (stack, modules, deploy)?" | `architecture/c4/<area>/architecture.md` |
 | "How do I write code within this architecture, day to day?" | `architecture/c4/<area>/practice/` — sibling folder of the `architecture.md` of the same area |
-| "What market/technical research has been done on a topic?" | [research/](research/) |
 
 ## 2. The Layers
 
@@ -45,23 +41,15 @@ Documentation goes from **product vision** → **structured architecture** → *
 
 C4, use cases, data, security — structured level, complementary (not a substitute) to the deep per-area architecture in §2.1. See [architecture/README.md](architecture/README.md).
 
-### 2.3 Journeys and Features (`features/`)
-
-The actual content of each journey/feature (user story, rules, permissions, scenarios, diagrams) lives in [features/](features/README.md). See [standards/feature-template.md](standards/feature-template.md) for the full structure of a feature.
-
-### 2.4 Decisions (`decisions/`) — ADRs
+### 2.3 Decisions (`decisions/`) — ADRs
 
 Formal record of architectural/convention decisions, in Context/Decision/Consequences format: [decisions/README.md](decisions/README.md) lists the accepted ones.
 
-### 2.5 Conventions (`standards/`) — Readable Reference for Anyone on the Team
+### 2.4 Conventions (`standards/`) — Readable Reference for Anyone on the Team
 
 Convention documentation (not agent instructions — those live in `.claude/skills/`). See [standards/documentation.md](standards/documentation.md) as the starting point.
 
-### 2.6 Research (`research/`) — Raw Material
-
-Market, benchmark and technical studies done without any commitment to becoming work. See [research/README.md](research/README.md).
-
-### 2.7 Practice Guides per Area (`architecture/c4/<area>/practice/`)
+### 2.5 Practice Guides per Area (`architecture/c4/<area>/practice/`)
 
 "How to write code", not "what we decided and why" (that is the `architecture.md` in §2.1, the sibling of each `practice/`). Each has its own `README.md` route map. None exists yet: the backend has two modules, one of them small, too little to set patterns.
 
