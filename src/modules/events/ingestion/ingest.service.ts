@@ -3,10 +3,11 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { CreateEventDto } from '../dto/create-event.dto.js';
-import { eventIdentity } from '../identity/event-identity.js';
-import { EventsRepository } from '../repositories/events.repository.js';
-import { NewEvent } from '../schemas/event.schema.js';
+import { describeError } from '../../../infrastructure/logging/describe-error.js';
+import { CreateEventDto } from './create-event.dto.js';
+import { eventIdentity } from './event-identity.js';
+import { EventsRepository } from '../storage/events.repository.js';
+import { NewEvent } from '../storage/event.schema.js';
 
 @Injectable()
 export class IngestService {
@@ -28,7 +29,7 @@ export class IngestService {
 
       return { id: event._id };
     } catch (error) {
-      this.logStorageFailure(error);
+      this.logger.error(`Failed to store event: ${describeError(error)}`);
       throw new ServiceUnavailableException('Event could not be stored');
     }
   }
@@ -42,16 +43,5 @@ export class IngestService {
       ts: new Date(dto.ts),
       receivedAt: new Date(),
     };
-  }
-
-  /** Logs only the name and code, because error messages can carry clinical data. */
-  private logStorageFailure(error: unknown): void {
-    const storageError = error as { name?: string; code?: string | number };
-    const errorName = storageError.name;
-    const errorCode = storageError.code ?? 'none';
-
-    this.logger.error(
-      `Failed to store event: ${errorName} (code: ${errorCode})`,
-    );
   }
 }

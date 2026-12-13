@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { validateEnvironment } from './environment.js';
+
+const validConfig = { MONGODB_URI: 'mongodb://user:secret@host/db' };
+
+describe('validateEnvironment', () => {
+  it('applies the defaults when only the connection string is set', () => {
+    const environment = validateEnvironment(validConfig);
+
+    expect(environment).toMatchObject({
+      PORT: 3000,
+      WORKER_CONCURRENCY: 200,
+      WORKER_POLL_INTERVAL_MS: 500,
+      EXTERNAL_SYSTEM_DELAY_MS: 5000,
+    });
+  });
+
+  it('converts numeric strings to numbers', () => {
+    const environment = validateEnvironment({
+      ...validConfig,
+      PORT: '3100',
+      WORKER_CONCURRENCY: '10',
+    });
+
+    expect(environment.PORT).toBe(3100);
+    expect(environment.WORKER_CONCURRENCY).toBe(10);
+  });
+
+  it.each([
+    ['is missing', undefined],
+    ['is empty', ''],
+  ])('refuses a connection string that %s', (_name, value) => {
+    const config = { MONGODB_URI: value };
+
+    expect(() => validateEnvironment(config)).toThrow(/MONGODB_URI/);
+  });
+
+  it.each([
+    ['PORT', 'abc'],
+    ['PORT', '0'],
+    ['PORT', '70000'],
+    ['WORKER_CONCURRENCY', '0'],
+    ['WORKER_CONCURRENCY', '1.5'],
+    ['WORKER_POLL_INTERVAL_MS', '-1'],
+    ['EXTERNAL_SYSTEM_DELAY_MS', 'soon'],
+  ])('refuses %s set to %s', (name, value) => {
+    const config = { ...validConfig, [name]: value };
+
+    expect(() => validateEnvironment(config)).toThrow(name);
+  });
+
+  it('never prints the value of an invalid variable', () => {
+    const config = {
+      MONGODB_URI: 'mongodb://user:secret@host/db',
+      PORT: 'hunter2',
+    };
+
+    expect(() => validateEnvironment(config)).toThrow(/PORT/);
+    expect(() => validateEnvironment(config)).not.toThrow(/hunter2|secret/);
+  });
+});

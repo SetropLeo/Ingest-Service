@@ -1,0 +1,198 @@
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
+import { EventsRepository } from '../storage/events.repository.js';
+import { Event } from '../storage/event.schema.js';
+import { EventProcessor } from './event-processor.js';
+import { EventWorker } from './event-worker.js';
+
+const POLL_INTERVAL = 500;
+
+function eventNumber(number: number): Event {
+  return {
+    _id: `event-${number}`,
+    patientId: 'p-secret-1',
+    type: 'heart-rate',
+    data: {},
+    ts: new Date(2026, 11, 12, 10, 0, number),
+    receivedAt: new Date(),
+    duplicates: 0,
+    status: 'processing',
+  };
+}
+
+describe('EventWorker', () => {
+  const repository = { takeNext: vi.fn(), complete: vi.fn() };
+  const externalSystem = { process: vi.fn() };
+  const logError = vi.spyOn(Logger.prototype, 'error');
+  let finishCall: Array<() => void>;
+  let worker: EventWorker;
+
+  function createWorker(concurrency: number): EventWorker {
+    const settings = {
+      WORKER_CONCURRENCY: concurrency,
+      WORKER_POLL_INTERVAL_MS: POLL_INTERVAL,
+    };
+    const config = {
+      getOrThrow: (name: keyof typeof settings) => settings[name],
+    };
+    const processor = new EventProcessor(
+      externalSystem as unknown as ExternalSystem,
+      repository as unknown as EventsRepository,
+    );
+
+    return new EventWorker(
+      repository as unknown as EventsRepository,
+      processor,
+      config as unknown as ConfigService,
+    );
+  }
+
+  /** The queue always has another event. */
+  function fillQueue(): void {
+    let taken = 0;
+    repository.takeNext.mockImplementation(async () => eventNumber(++taken));
+  }
+
+  /** Lets the loop run until it has to wait for a timer or a call. */
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  const calledEventIds = () =>
+    externalSystem.process.mock.calls.map(([input]) => input.id);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    logError.mockImplementation(() => undefined);
+    finishCall = [];
+    externalSystem.process.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishCall.push(() => resolve({ result: 'ok' }));
+        }),
+    );
+  });
+
+  afterEach(() => {
+    worker.onModuleDestroy();
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  });
+
+  it('runs at most as many events as the concurrency limit', async () => {
+    fillQueue();
+    worker = createWorker(3);
+
+    worker.onApplicationBootstrap();
+    await settle();
+
+    expect(externalSystem.process).toHaveBeenCalledTimes(3);
+    expect(repository.takeNext).toHaveBeenCalledTimes(3);
+
+    finishCall[0]();
+    await settle();
+
+    expect(externalSystem.process).toHaveBeenCalledTimes(4);
+  });
+
+  it('takes another event without waiting for the first to finish', async () => {
+    fillQueue();
+    worker = createWorker(2);
+
+    worker.onApplicationBootstrap();
+    await settle();
+
+    expect(calledEventIds()).toEqual(['event-1', 'event-2']);
+  });
+
+  it('waits the poll interval when no event is pending', async () => {
+    repository.takeNext.mockResolvedValue(null);
+    worker = createWorker(2);
+
+    worker.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL - 1);
+    expect(repository.takeNext).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(repository.takeNext).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps going after a database error, logging only its name and code', async () => {
+    const databaseError = Object.assign(
+      new Error('mongodb://user:secret@host'),
+      {
+        name: 'MongoNetworkError',
+      },
+    );
+    repository.takeNext
+      .mockRejectedValueOnce(databaseError)
+      .mockResolvedValueOnce(eventNumber(1))
+      .mockResolvedValue(null);
+    worker = createWorker(2);
+
+    worker.onApplicationBootstrap();
+    await settle();
+
+    expect(logError).toHaveBeenCalledWith(
+      'Failed to take an event: MongoNetworkError (code: none)',
+    );
+    expect(externalSystem.process).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL);
+
+    expect(calledEventIds()).toEqual(['event-1']);
+  });
+
+  it('frees the slot of a failing event, so the others are still processed', async () => {
+    fillQueue();
+    externalSystem.process.mockRejectedValueOnce(new Error('boom'));
+    worker = createWorker(1);
+
+    worker.onApplicationBootstrap();
+    await settle();
+
+    expect(calledEventIds()).toEqual(['event-1', 'event-2']);
+    expect(repository.complete).not.toHaveBeenCalled();
+  });
+
+  it('stops taking events at shutdown while it waits for new ones', async () => {
+    repository.takeNext.mockResolvedValue(null);
+    worker = createWorker(2);
+
+    worker.onApplicationBootstrap();
+    await settle();
+    worker.onModuleDestroy();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
+
+    expect(repository.takeNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not log a take that fails because of the shutdown', async () => {
+    let failTake: (error: Error) => void = () => undefined;
+    repository.takeNext.mockImplementation(
+      () => new Promise((_resolve, reject) => (failTake = reject)),
+    );
+    worker = createWorker(2);
+
+    worker.onApplicationBootstrap();
+    await settle();
+    worker.onModuleDestroy();
+    failTake(new Error('connection closed'));
+    await settle();
+
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it('stops taking events at shutdown while it waits for a free slot', async () => {
+    fillQueue();
+    worker = createWorker(1);
+
+    worker.onApplicationBootstrap();
+    await settle();
+    worker.onModuleDestroy();
+    finishCall[0]();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
+
+    expect(repository.takeNext).toHaveBeenCalledTimes(1);
+  });
+});

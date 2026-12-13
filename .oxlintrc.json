@@ -6,5 +6,75 @@
   },
   "env": {
     "node": true
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/modules/*/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./[^.]",
+                "message": "A module must not import another module. Only AppModule composes modules."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/*/*/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./\\.\\./[^.]",
+                "message": "A module must not import another module. Only AppModule composes modules."
+              },
+              {
+                "regex": "^\\.\\./(ingestion|processing|operations)/",
+                "message": "Folders of a module must not import each other. Share code through storage."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/*/e2e/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./\\.\\./[^.]",
+                "message": "A module must not import another module. Only AppModule composes modules."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/infrastructure/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)modules/",
+                "message": "Infrastructure must not import from modules. It knows no business rules."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { CreateEventDto } from '../dto/create-event.dto.js';
+import { CreateEventDto } from './create-event.dto.js';
 
 const MILLISECOND_DIGITS = 3;
 

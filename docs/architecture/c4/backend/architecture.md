@@ -2,13 +2,13 @@
 
 > Deep architecture of the only area of the Ingest Service. Part of [01-overview.md](../../../01-overview.md). Decisions behind it: [ADRs](../../../decisions/README.md).
 
-**State of this document.** Today the backend accepts events and stores them in MongoDB, and exposes `GET /v1/livez` and `GET /v1/healthz`. Stored events are not processed. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The only index is the one on `_id`. `npm test` uses mocks, no database; the duplicate tests use a real MongoDB. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
+**State of this document.** Today the backend accepts events, stores them in MongoDB and processes them in the background with a worker inside the application, and exposes `GET /v1/livez` and `GET /v1/healthz`. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The `events` collection is also the queue ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). `npm test` uses mocks, no database; the duplicate and processing tests that need a real database use a real MongoDB. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
 
 ## 1. Purpose and Scope
 
 The backend accepts patient events from external systems over HTTP, processes them and stores the result in MongoDB. It is the whole service: there is no other area, no user interface and no authentication ([01-overview.md §3](../../../01-overview.md#3-roles-and-permissions)).
 
-Only acceptance and storage exist today ([§5](#5-communication-with-other-areas)). Processing is not built, and the design of order and failures is not decided; the questions are in [§9](#9-open-items).
+Acceptance, storage and processing exist today ([§5](#5-communication-with-other-areas)). Order per patient and recovery of failed events are not built; the questions are in [§9](#9-open-items).
 
 ## 2. Technology Stack
 
@@ -16,7 +16,7 @@ Only acceptance and storage exist today ([§5](#5-communication-with-other-areas
 |---|---|---|---|
 | Node.js | 24 ([ADR 0002](../../../decisions/0002-use-nodejs-24.md)) | Longer support than 22, more mature than 26 | In Maintenance LTS, so fixes only; must move before 2028-04-30 |
 | NestJS with the Express adapter | `@nestjs/*` 12 (`@nestjs/platform-express`) | Required framework. Express is the generator's default adapter | Dependency injection and decorators add ceremony for a small service. Express was not compared with Fastify |
-| `@nestjs/config` | 12 | Loads environment variables and an optional `.env` file; global, the one global module the project allows ([ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-and-modules.md)) | There is no central validation: the only required variable, `MONGODB_URI`, is read with `getOrThrow` in the database module, which rejects a missing value but not an empty one |
+| `@nestjs/config` | 12 | Loads environment variables and an optional `.env` file; global, the one global module the project allows ([ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-and-modules.md)). `validateEnvironment` (`src/infrastructure/config/environment.ts`) checks every variable at startup with `class-validator` | The message names the variable and never prints its value; the cost is one more class to keep in step with `.env.example` and the README |
 | MongoDB with `@nestjs/mongoose` and Mongoose | `mongo:8.0` ([ADR 0003](../../../decisions/0003-mongodb-standalone-without-replica-set.md)); `@nestjs/mongoose` 12, `mongoose` 9 | The Nest-supported way to connect and inject models | Mongoose is an object mapper on top of the MongoDB driver: schemas and middleware help, but they add a layer and hide driver details. Using the driver directly was not compared |
 | `class-validator` and `class-transformer` | 0.15 and 0.5 | The validation Nest's `ValidationPipe` uses: the event is checked against a class with decorators, and the pipe needs both packages | Rules live in decorators, so a rule that the decorators cannot express (a date that exists, with a time zone) needs two combined. The pipe removes some keys from `data` (see [§4](#4-persistence-and-data)) |
 | `@nestjs/terminus` | 12 | Health check with a ready-made MongoDB (Mongoose) ping indicator ([ADR 0005](../../../decisions/0005-separate-liveness-from-readiness.md)) | One more dependency, used by a single route (`healthz`) |
@@ -30,30 +30,34 @@ Other settings: `experimentalDecorators` and `emitDecoratorMetadata` are on beca
 
 ## 3. Modules / Internal Organization
 
-Rules are in [ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-and-modules.md). In short: `src/infrastructure/` is technology, one Nest module each; `src/modules/` is behaviour; dependencies go only from `modules/` to `infrastructure/`; imports are explicit; only configuration is global; `AppModule` composes.
+Rules are in [ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-and-modules.md) and [ADR 0012](../../../decisions/0012-one-module-per-business-subject.md). In short: `src/infrastructure/` is technology, one Nest module each; `src/modules/` is behaviour, one module per business subject; dependencies go only from `modules/` to `infrastructure/`; a module never imports another module; imports are explicit; only configuration is global; `AppModule` composes. oxlint `no-restricted-imports` in `.oxlintrc.json` fails `npm run lint` on a module importing another module, on `infrastructure/` importing a module, and on `ingestion/`, `processing/` or `operations/` importing a sibling folder. A dynamic `import()` is not checked.
 
-**Today:** `src/main.ts` creates the application from `AppModule`, applies `configureApp` from `src/app.setup.ts` (URI versioning and shutdown hooks, shared with the tests) and listens on `PORT` (default `3000`). `configureApp` also installs the global `ValidationPipe`. `AppModule` imports `ConfigModule` (global), `HealthModule` and `IngestModule`. Both modules import `DatabaseModule` explicitly. `src/infrastructure/database/`, `src/modules/health/` and `src/modules/ingest/` exist.
+**Today:** `src/main.ts` creates the application from `AppModule`, applies `configureApp` from `src/app.setup.ts` (URI versioning and shutdown hooks, shared with the tests) and listens on `PORT` (default `3000`). `configureApp` also installs the global `ValidationPipe`. `AppModule` imports `ConfigModule` (global, with `validateEnvironment`), `HealthModule` and `EventsModule`. `src/infrastructure/` has `config/`, `database/`, `external-system/` and `logging/`; `src/modules/` has `health/` and `events/`.
 
-`src/modules/ingest/` has one folder per responsibility, with `ingest.module.ts` at the root. Unit specs sit next to the file they test.
+`health` is a module because the application offers it, with its own routes. `events` is one subject: receiving and processing change the same document. It has one folder per responsibility, with `events.module.ts` at the root. Unit specs sit next to the file they test.
 
-| Folder | Responsibility |
+| Folder of `src/modules/events/` | Responsibility |
 |---|---|
-| `controllers/` | Receives the request and answers. No rules |
-| `dto/` | Validation rules of the request |
-| `services/` | Converts the request into an event, asks for storage and turns a storage failure into `503` |
-| `identity/` | Derives the identity of an event from its content |
-| `repositories/` | The only folder that talks to MongoDB. Stores an event once and counts repeats |
-| `schemas/` | The stored shape |
+| `ingestion/` | Controller, request validation, identity of the event and the service that stores it and turns a storage failure into `503` |
+| `processing/` | `EventWorker` (takes events and keeps up to `WORKER_CONCURRENCY` running) and `EventProcessor` (one call to the external system and its recording) |
+| `storage/` | The only folder that knows Mongoose: the schema, the indexes and `EventsRepository` (`store`, `takeNext`, `complete`) |
 | `e2e/` | Tests of the module against a real MongoDB |
+
+`ingestion/` and `processing/` use `storage/` and do not know each other. `ExternalSystem` is an abstract class in `infrastructure/external-system/`, bound to `SimulatedExternalSystem`, which waits `EXTERNAL_SYSTEM_DELAY_MS` and answers `{ result: 'ok' }`.
 
 ```mermaid
 flowchart TD
     Main[main.ts] --> App[AppModule]
     App --> Config[ConfigModule, global]
     App --> Health[modules/health: HealthModule]
-    App --> Ingest[modules/ingest: IngestModule]
+    App --> Events[modules/events: EventsModule]
+    Events --> Ing[ingestion]
+    Events --> Proc[processing]
+    Ing --> Sto[storage]
+    Proc --> Sto
     Health -->|imports| Db[infrastructure/database: DatabaseModule]
-    Ingest -->|imports| Db
+    Events -->|imports| Db
+    Events -->|imports| Ext[infrastructure/external-system: ExternalSystemModule]
     Db --> Mongo[[MongoDB]]
 ```
 
@@ -72,8 +76,12 @@ flowchart TD
 | `ts` | date | The sender's time, converted from RFC 3339 |
 | `receivedAt` | date | The server's time when the event was accepted the first time. A repeat does not change it |
 | `duplicates` | number | Times the same event arrived again after the first. 0 for an event sent once |
+| `status` | string | `pending` when stored, `processing` once a worker took it, `processed` when the answer is saved. A repeat never changes it |
+| `startedAt` | date | When a worker took the event. Absent while `pending` |
+| `processedAt` | date | When the processing finished. Absent until then |
+| `outcome` | object | What the external system answered. Absent until then |
 
-The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). The only index is the unique one MongoDB keeps on `_id`; it is what refuses a second copy of an event. Other indexes and the `status` of an event belong to later steps. Documents stored before the deduplication step have an ObjectId as `_id`.
+The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)). Two indexes: the unique one MongoDB keeps on `_id`, which refuses a second copy of an event, and `{ status: 1, ts: 1 }`, which finds the oldest pending event. `EventsRepository` creates them in `onModuleInit` and waits for them, so a failure stops the application ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). Documents stored before the deduplication step have an ObjectId as `_id`, and those stored before `status` existed are never taken by the worker.
 
 Three exceptions to "stored as sent":
 
@@ -81,13 +89,13 @@ Three exceptions to "stored as sent":
 - The keys `__proto__` and `constructor` are removed from `data` by NestJS ([ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md)).
 - JSON numbers beyond the safe precision of JavaScript are rounded when the body is parsed, for example `12345678901234567890` becomes `12345678901234567000` ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)).
 
-A missing `MONGODB_URI` stops startup at once with a message naming the variable. An empty one is rejected by the driver as an invalid connection string, after the library's retries (25 s measured).
+A missing or empty `MONGODB_URI`, like any invalid variable, stops startup at once with a message naming the variable ([§6](#6-security)).
 
 If MongoDB is unreachable at startup, the application retries and exits with code 1 after about 34 s, measured with an unresolvable host and the 1 s limits above. Before those limits were set it took about 5 minutes (313 s). It does not listen on its port meanwhile.
 
 ## 5. Communication with Other Areas
 
-The backend is the only area, so there is no area-to-area communication. External senders call it over HTTP. The routes are `POST /events`, `POST /v1/events`, `GET /v1/livez` and `GET /v1/healthz`; any other request returns `404`. It calls no external system.
+The backend is the only area, so there is no area-to-area communication. External senders call it over HTTP. The routes are `POST /events`, `POST /v1/events`, `GET /v1/livez` and `GET /v1/healthz`; any other request returns `404`. It calls one external system, simulated, from the worker ([§5.1](#51-processing)).
 
 **Event endpoint.** `POST /events` accepts one event and answers `202` with its `id` only after the write was confirmed in the journal ([ADR 0004](../../../decisions/0004-acknowledge-events-after-durable-write.md)). It is served on `/events` and `/v1/events` by one controller ([ADR 0006](../../../decisions/0006-version-in-the-url-declared-by-each-controller.md)). A repeat of an event gets `202` with the same `id`: the repository inserts, and on error 11000 it adds 1 to `duplicates` and waits for that update before answering ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The fields, rules and response table (`202`, `400`, `413`, `503`) are in the [README](../../../../README.md#events), and the rules for duplicates are in the [README](../../../../README.md#duplicates); the refusal rules are in [ADR 0007](../../../decisions/0007-refuse-input-instead-of-changing-it.md).
 
@@ -95,29 +103,48 @@ The backend is the only area, so there is no area-to-area communication. Externa
 
 Versioning is set in `src/app.setup.ts`, which `main.ts` and the tests both call ([ADR 0006](../../../decisions/0006-version-in-the-url-declared-by-each-controller.md)).
 
+### 5.1 Processing
+
+A worker starts with the application (`onApplicationBootstrap`) and runs a loop. When fewer than `WORKER_CONCURRENCY` events are running it takes the next one with one atomic `findOneAndUpdate` (oldest `ts` among `pending`, set `processing` and `startedAt`). With nothing pending it waits `WORKER_POLL_INTERVAL_MS`. A failure to take an event is logged and the loop goes on. At shutdown (`onModuleDestroy`) it stops taking events and does not wait for those running. The processor never rejects: a failed call or a failed recording is logged with the event id and the error name and code ([ADR 0008](../../../decisions/0008-keep-clinical-data-out-of-logs-and-errors.md)), and leaves the event in `processing`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: stored, 202 sent
+    pending --> processing: worker takes it (atomic)
+    processing --> processed: external system answered, outcome saved
+    processing --> processing: call or saving fails, or the process stops (stuck, no recovery yet)
+```
+
+Reasons, evidence and limits are in [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md). The README describes the behaviour for a user.
+
 ## 6. Security
 
-Authentication and authorization are out of scope. The container process runs as the non-root `node` user ([§8](#8-deploy-and-environments)). Configuration comes from environment variables (`PORT`, `MONGODB_URI`); `.env` is git-ignored and `.env.example` has local values. The `mongo` container in Compose has no authentication and is published only on `127.0.0.1:27017`, so it is reachable from the local machine only. That is acceptable for local execution and is not a setup for any shared environment.
+Authentication and authorization are out of scope. The container process runs as the non-root `node` user ([§8](#8-deploy-and-environments)). Configuration comes from environment variables, validated at startup (`PORT`, `MONGODB_URI`, `WORKER_CONCURRENCY`, `WORKER_POLL_INTERVAL_MS`, `EXTERNAL_SYSTEM_DELAY_MS`; defaults and meaning in the [README](../../../../README.md#configuration)); `.env` is git-ignored and `.env.example` has local values. The `mongo` container in Compose has no authentication and is published only on `127.0.0.1:27017`, so it is reachable from the local machine only. That is acceptable for local execution and is not a setup for any shared environment.
 
 Events are clinical data and are kept out of logs and error answers ([ADR 0008](../../../decisions/0008-keep-clinical-data-out-of-logs-and-errors.md)). Request bodies are limited to 100 kB, the Express default.
 
 ## 7. Testing
 
-`npm test` runs Vitest. Spec files sit next to the code (`*.spec.ts`) and are excluded from the build. Tests call the routes over HTTP and need no Docker or database. They run in about a second (48 tests). `npm run test:e2e` is separate and runs the duplicate tests against a real MongoDB ([ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md)).
+`npm test` runs Vitest. Spec files sit next to the code (`*.spec.ts`) and are excluded from the build. Tests call the routes over HTTP and need no Docker or database. They run in about a second (73 tests). `npm run test:e2e` is separate and runs the tests that need a real MongoDB (duplicates and processing) ([ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md)).
 
 | Spec | Covers |
 |---|---|
 | `src/modules/health/health.controller.spec.ts` | `GET /v1/livez` returns `200` while the mocked ping is down, without calling it; `GET /v1/healthz` returns `200` when the ping is up and `503` when it is down. `MongooseHealthIndicator` is mocked |
-| `src/modules/ingest/identity/event-identity.spec.ts` | The identity is a SHA-256 hex digest. It is the same when only the key order, the time zone or the notation of `ts` differ. It differs for any other change, including digits of `ts` below the millisecond and the order of an array. Deeply nested data does not throw |
-| `src/modules/ingest/controllers/events.controller.spec.ts` | `202` with the `id` (a 64-character hash) on both addresses; the same `id` for the same event sent again and another `id` for another event; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
+| `src/modules/events/ingestion/event-identity.spec.ts` | The identity is a SHA-256 hex digest. It is the same when only the key order, the time zone or the notation of `ts` differ. It differs for any other change, including digits of `ts` below the millisecond and the order of an array. Deeply nested data does not throw |
+| `src/modules/events/ingestion/events.controller.spec.ts` | `202` with the `id` (a 64-character hash) on both addresses; the same `id` for the same event sent again and another `id` for another event; `data` stored untouched; each reason for `400` and nothing stored; the answer does not echo the values sent; `503` when storing fails; the failure log has no `patientId` or `data` |
+| `src/modules/events/processing/event-worker.spec.ts` | At most `WORKER_CONCURRENCY` events at once; the next event is taken without waiting for the first; the poll wait when nothing is pending; the loop survives a database error and a failing event, and logs only names and codes; it stops at shutdown while waiting for events or for a slot |
+| `src/modules/events/processing/event-processor.spec.ts` | The event is sent with its id and the answer is recorded; a failed call or failed recording does not reject; the log has the id, the error name and code, and nothing else |
+| `src/infrastructure/config/environment.spec.ts` | Defaults, conversion of numbers and a message that never prints an invalid value |
+| `src/infrastructure/external-system/simulated-external-system.spec.ts` | Answers only after the configured delay |
 
-In the event tests the repository is mocked and returns or throws.
+In these tests the repository and the external system are mocked and return or throw.
 
-`npm run test:e2e` runs `src/modules/ingest/e2e/duplicate-events.e2e-spec.ts` (excluded from the build) against a real MongoDB. It needs the Compose `mongo`, uses a database of its own per run, dropped at the end, and reads `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`).
+`npm run test:e2e` runs the specs in `src/modules/events/e2e/` (excluded from the build) against a real MongoDB. It needs the Compose `mongo`, uses a database of its own per run, dropped at the end, and reads `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`).
 
 | Spec | Covers |
 |---|---|
-| `src/modules/ingest/e2e/duplicate-events.e2e-spec.ts` | 50 simultaneous sends give 50 `202`, one `id`, one document and `duplicates: 49`; the first arrival is left untouched by a repeat; a different notation of the same event is one document; a different `patientId`, `type`, `ts`, `data` or array order, or a difference below the millisecond, gives separate documents. The failure of the `duplicates` update is not covered |
+| `src/modules/events/e2e/event-processing.e2e-spec.ts` | With a fake external system: the `{ status, ts }` index exists once the application is up; an event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`; a send is answered fast while every slot is busy; two instances on one database call the external system once per event. Not covered by any automated test: the 1000-events-in-60-s run (measured by hand, in [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)) |
+| `src/modules/events/e2e/duplicate-events.e2e-spec.ts` | 50 simultaneous sends give 50 `202`, one `id`, one document and `duplicates: 49`; the first arrival is left untouched by a repeat; a different notation of the same event is one document; a different `patientId`, `type`, `ts`, `data` or array order, or a difference below the millisecond, gives separate documents. The failure of the `duplicates` update is not covered |
 
 Why mocks elsewhere, and what they leave unproven: [ADR 0009](../../../decisions/0009-test-with-mocks.md); why duplicates are the exception: [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md). The other checks are `npm run build` and `npm run lint`.
 
@@ -137,9 +164,11 @@ Nest shutdown hooks are enabled in `src/app.setup.ts`, so on `SIGTERM` the appli
 
 ## 9. Open Items
 
-- **Queue for accepted events.** Keep the queue in MongoDB (one write accepts and enqueues, but workers must poll) or use a dedicated broker (scales further, but adds a component and a loss window between its write and the database write)?
+- **Recovery of stuck events.** An event stays in `processing` after a crash, a failed call or a failed recording. After how long without `processedAt` is it taken again, given that the external system may then receive it twice?
+- **Order per patient.** Events of one patient can run at the same time and finish out of order. Process one patient's events one at a time, or accept it?
 - **Ordering tests.** When ordering is built, do its tests run against a real MongoDB (needs Docker, slower), or are they left out and the risk documented? See [ADR 0009](../../../decisions/0009-test-with-mocks.md) and [ADR 0011](../../../decisions/0011-test-duplicates-against-a-real-mongodb.md).
 - **Deeply nested `data`.** `data` nested about 250 levels deep is refused by MongoDB and answered with `503`, so the sender would retry forever, although `400` would be right. 150 levels are accepted. Should the depth be limited with a `400`?
 - **Failure of the `duplicates` update.** The path where that update fails and should lead to `503` is not covered by any check. See [ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md).
 - **Late events.** If an event arrives after a newer one of the same patient was processed, wait a short window before processing, or process it anyway and mark it out of order?
-- **Failed events.** Does a permanently failed event block that patient's next events (protects the sequence) or are they skipped (keeps availability, may give a wrong state)?
+- **Failed events.** After how many attempts does an event get a `failed` status, and does a permanently failed event block that patient's next events (protects the sequence) or are they skipped (keeps availability, may give a wrong state)?
+- **Shutdown.** The worker does not wait for running events. Wait up to a limit, or rely on recovery?

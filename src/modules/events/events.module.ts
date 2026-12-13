@@ -1,0 +1,21 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { DatabaseModule } from '../../infrastructure/database/database.module.js';
+import { ExternalSystemModule } from '../../infrastructure/external-system/external-system.module.js';
+import { EventsController } from './ingestion/events.controller.js';
+import { EventsRepository } from './storage/events.repository.js';
+import { IngestService } from './ingestion/ingest.service.js';
+import { EventProcessor } from './processing/event-processor.js';
+import { EventWorker } from './processing/event-worker.js';
+import { Event, EventSchema } from './storage/event.schema.js';
+
+@Module({
+  imports: [
+    DatabaseModule,
+    ExternalSystemModule,
+    MongooseModule.forFeature([{ name: Event.name, schema: EventSchema }]),
+  ],
+  controllers: [EventsController],
+  providers: [IngestService, EventsRepository, EventProcessor, EventWorker],
+})
+export class EventsModule {}
