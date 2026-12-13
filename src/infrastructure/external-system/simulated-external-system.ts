@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ExternalSystem, ExternalSystemOutcome } from './external-system.js';
 
 @Injectable()
@@ -13,12 +14,16 @@ export class SimulatedExternalSystem extends ExternalSystem {
     );
   }
 
-  /** Waits the configured delay, like a slow call, and always succeeds. */
-  async process(): Promise<ExternalSystemOutcome> {
-    await new Promise((resolve) =>
-      setTimeout(resolve, this.delayInMilliseconds),
-    );
-
-    return { result: 'ok' };
+  /**
+   * Waits the configured delay, like a slow call, and succeeds.
+   *
+   * @throws An `AbortError` when the signal is aborted before the delay ends.
+   * The reason of the signal is its `cause`.
+   */
+  process(
+    _input: unknown,
+    signal: AbortSignal,
+  ): Promise<ExternalSystemOutcome> {
+    return sleep(this.delayInMilliseconds, { result: 'ok' }, { signal });
   }
 }

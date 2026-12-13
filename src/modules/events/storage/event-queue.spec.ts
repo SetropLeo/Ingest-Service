@@ -4,6 +4,7 @@ import { EventQueue } from './event-queue.js';
 import { Event } from './event.schema.js';
 
 const ARRIVED_BEFORE = new Date('2026-12-12T10:00:00Z');
+const LEASE = { token: 'token-1', expiresAt: new Date('2026-12-12T10:00:30Z') };
 
 /** Stands in for a Mongoose query, which is built step by step and ends in `lean`. */
 function query(result: unknown) {
@@ -37,11 +38,19 @@ describe('EventQueue', () => {
 
   describe('takeEarliestOf', () => {
     it('takes the earliest event only while it is still pending', async () => {
-      await queue.takeEarliestOf('p1', ARRIVED_BEFORE);
+      await queue.takeEarliestOf('p1', ARRIVED_BEFORE, LEASE);
 
       expect(model.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: 'event-1', status: 'pending' },
-        { $set: { status: 'processing', startedAt: expect.any(Date) } },
+        {
+          $set: {
+            status: 'processing',
+            startedAt: expect.any(Date),
+            leaseToken: 'token-1',
+            leaseExpiresAt: LEASE.expiresAt,
+          },
+          $inc: { attempts: 1 },
+        },
         { returnDocument: 'after' },
       );
     });
@@ -49,7 +58,7 @@ describe('EventQueue', () => {
     it('takes nothing when the patient has no pending event', async () => {
       model.findOne.mockReturnValue(query(null));
 
-      const event = await queue.takeEarliestOf('p1', ARRIVED_BEFORE);
+      const event = await queue.takeEarliestOf('p1', ARRIVED_BEFORE, LEASE);
 
       expect(event).toBeNull();
       expect(model.findOneAndUpdate).not.toHaveBeenCalled();
@@ -58,7 +67,7 @@ describe('EventQueue', () => {
     it('takes nothing when no pending event of the patient waited long enough', async () => {
       model.exists.mockResolvedValue(null);
 
-      const event = await queue.takeEarliestOf('p1', ARRIVED_BEFORE);
+      const event = await queue.takeEarliestOf('p1', ARRIVED_BEFORE, LEASE);
 
       expect(event).toBeNull();
       expect(model.exists).toHaveBeenCalledWith({
@@ -73,7 +82,7 @@ describe('EventQueue', () => {
       model.findOneAndUpdate.mockReturnValue(query(null));
 
       await expect(
-        queue.takeEarliestOf('p1', ARRIVED_BEFORE),
+        queue.takeEarliestOf('p1', ARRIVED_BEFORE, LEASE),
       ).resolves.toBeNull();
     });
 
@@ -81,7 +90,7 @@ describe('EventQueue', () => {
       model.findOneAndUpdate.mockReturnValue(query(duplicateKeyError));
 
       await expect(
-        queue.takeEarliestOf('p1', ARRIVED_BEFORE),
+        queue.takeEarliestOf('p1', ARRIVED_BEFORE, LEASE),
       ).resolves.toBeNull();
     });
 
@@ -89,9 +98,9 @@ describe('EventQueue', () => {
       const networkError = new Error('connection closed');
       model.findOneAndUpdate.mockReturnValue(query(networkError));
 
-      await expect(queue.takeEarliestOf('p1', ARRIVED_BEFORE)).rejects.toBe(
-        networkError,
-      );
+      await expect(
+        queue.takeEarliestOf('p1', ARRIVED_BEFORE, LEASE),
+      ).rejects.toBe(networkError);
     });
   });
 });

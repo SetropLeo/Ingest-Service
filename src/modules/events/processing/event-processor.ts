@@ -1,42 +1,79 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
 import { describeError } from '../../../infrastructure/logging/describe-error.js';
-import { EventQueue } from '../storage/event-queue.js';
-import { Event } from '../storage/event.schema.js';
+import { EventResults } from '../storage/event-results.js';
+import { Event, TakenEvent } from '../storage/event.schema.js';
 import { isOutOfOrder } from './out-of-order.js';
 
 @Injectable()
 export class EventProcessor {
   private readonly logger = new Logger(EventProcessor.name);
+  private readonly timeoutInMilliseconds: number;
 
   constructor(
     private readonly externalSystem: ExternalSystem,
-    private readonly queue: EventQueue,
-  ) {}
+    private readonly results: EventResults,
+    config: ConfigService,
+  ) {
+    this.timeoutInMilliseconds = config.getOrThrow<number>(
+      'EXTERNAL_SYSTEM_TIMEOUT_MS',
+    );
+  }
 
   /**
-   * Sends one taken event to the external system and records the answer.
-   * It never rejects, so one failing event cannot affect the others. A failure
-   * is logged and leaves the event in `processing`.
+   * Sends one taken event to the external system and records the answer. The
+   * call is cancelled after `EXTERNAL_SYSTEM_TIMEOUT_MS`. It never rejects, so
+   * one failing event cannot affect the others. A failure is logged and leaves
+   * the event in `processing`, to be taken again when its lease expires. An
+   * answer is refused, with a warning, when the lease was lost in the meantime.
    *
-   * @param event - Event already marked as `processing`.
+   * @param event - Event already marked as `processing`, with its lease.
    */
-  async process(event: Event): Promise<void> {
+  async process(event: TakenEvent): Promise<void> {
+    const timeout = AbortSignal.timeout(this.timeoutInMilliseconds);
+
     try {
-      const outcome = await this.externalSystem.process({
-        id: event._id,
-        patientId: event.patientId,
-        type: event.type,
-        data: event.data,
-        ts: event.ts,
-      });
+      const outcome = await this.externalSystem.process(
+        {
+          id: event._id,
+          patientId: event.patientId,
+          type: event.type,
+          data: event.data,
+          ts: event.ts,
+        },
+        timeout,
+      );
       const outOfOrder = await this.findOutOfOrder(event);
-      await this.queue.complete(event._id, outcome, outOfOrder);
+      const wasRecorded = await this.results.complete(
+        event._id,
+        event.leaseToken,
+        outcome,
+        outOfOrder,
+      );
+
+      if (!wasRecorded) {
+        this.logger.warn(
+          `Result of event ${event._id} not recorded: its lease was lost`,
+        );
+      }
     } catch (error) {
+      const failure = this.nameTheFailure(error, timeout);
       this.logger.error(
-        `Failed to process event ${event._id}: ${describeError(error)}`,
+        `Failed to process event ${event._id}: ${describeError(failure)}`,
       );
     }
+  }
+
+  /**
+   * A call cancelled by the timeout rejects with a generic `AbortError`. The
+   * reason of the signal, a `TimeoutError`, is what tells it from other failures.
+   */
+  private nameTheFailure(error: unknown, timeout: AbortSignal): unknown {
+    const wasAborted = error instanceof Error && error.name === 'AbortError';
+    const wasTimeout = wasAborted && timeout.aborted;
+
+    return wasTimeout ? timeout.reason : error;
   }
 
   /**
@@ -45,7 +82,7 @@ export class EventProcessor {
    * `processing`, so nothing changes the answer until then.
    */
   private async findOutOfOrder(event: Event): Promise<boolean> {
-    const latestProcessed = await this.queue.findLatestProcessedOf(
+    const latestProcessed = await this.results.findLatestProcessedOf(
       event.patientId,
     );
 

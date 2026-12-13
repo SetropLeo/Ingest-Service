@@ -33,9 +33,21 @@ export class Event {
   @Prop({ type: String, enum: EVENT_STATUSES, default: 'pending' })
   status: EventStatus;
 
-  /** When a worker took the event. */
+  /** When a worker took the event, the last time it was taken. */
   @Prop()
   startedAt?: Date;
+
+  /** Times a worker took the event. More than one means an earlier worker did not finish. */
+  @Prop({ default: 0 })
+  attempts: number;
+
+  /** Until when the worker that took the event owns it. After that, another may take it. */
+  @Prop()
+  leaseExpiresAt?: Date;
+
+  /** Identifies the lease. Only the worker that holds it can record the result. */
+  @Prop()
+  leaseToken?: string;
 
   /** When the processing finished. */
   @Prop()
@@ -52,6 +64,10 @@ export class Event {
   @Prop()
   outOfOrder?: boolean;
 }
+
+/** An event a worker took: it always has a lease. */
+export type TakenEvent = Event &
+  Required<Pick<Event, 'leaseToken' | 'leaseExpiresAt'>>;
 
 /** Event to be stored. The schema fills in the fields of the processing. */
 export type NewEvent = Pick<
@@ -91,5 +107,14 @@ EventSchema.index(
   {
     name: 'pending_by_patient_and_arrival',
     partialFilterExpression: { status: 'pending' },
+  },
+);
+
+/** Finds the events whose lease expired, which a crashed worker left behind. */
+EventSchema.index(
+  { leaseExpiresAt: 1 },
+  {
+    name: 'processing_by_lease_expiry',
+    partialFilterExpression: { status: 'processing' },
   },
 );

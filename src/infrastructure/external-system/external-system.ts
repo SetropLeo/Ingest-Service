@@ -19,8 +19,12 @@ export abstract class ExternalSystem {
    * Hands one event to the external system and waits for its answer.
    *
    * @param input - Event to handle.
+   * @param signal - Cancels the call, which then rejects.
    * @returns The answer of the system.
-   * @throws When the call fails.
+   * @throws When the call fails or is cancelled.
    */
-  abstract process(input: ExternalSystemInput): Promise<ExternalSystemOutcome>;
+  abstract process(
+    input: ExternalSystemInput,
+    signal: AbortSignal,
+  ): Promise<ExternalSystemOutcome>;
 }

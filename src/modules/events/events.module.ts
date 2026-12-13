@@ -4,6 +4,8 @@ import { DatabaseModule } from '../../infrastructure/database/database.module.js
 import { ExternalSystemModule } from '../../infrastructure/external-system/external-system.module.js';
 import { EventsController } from './ingestion/events.controller.js';
 import { EventQueue } from './storage/event-queue.js';
+import { EventRecovery } from './storage/event-recovery.js';
+import { EventResults } from './storage/event-results.js';
 import { EventsRepository } from './storage/events.repository.js';
 import { IngestService } from './ingestion/ingest.service.js';
 import { EventProcessor } from './processing/event-processor.js';
@@ -22,6 +24,8 @@ import { Event, EventSchema } from './storage/event.schema.js';
     IngestService,
     EventsRepository,
     EventQueue,
+    EventRecovery,
+    EventResults,
     EventProcessor,
     EventSelector,
     EventWorker,

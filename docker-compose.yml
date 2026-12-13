@@ -2,6 +2,9 @@ services:
   api:
     build: .
     init: true
+    restart: unless-stopped
+    # Longer than the 10 s the worker waits for running events at shutdown.
+    stop_grace_period: 15s
     ports:
       - "3000:3000"
     environment:

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventRecovery } from '../storage/event-recovery.js';
 import { EventQueue } from '../storage/event-queue.js';
-import { Event } from '../storage/event.schema.js';
+import { TakenEvent } from '../storage/event.schema.js';
+import { createLease, Lease } from '../storage/lease.js';
 
 const PATIENTS_PER_SEARCH = 100;
 
@@ -14,14 +16,18 @@ const PATIENTS_PER_SEARCH = 100;
 @Injectable()
 export class EventSelector {
   private readonly orderingWindowInMilliseconds: number;
+  private readonly leaseDurationInMilliseconds: number;
   private readyPatients: string[] = [];
 
   constructor(
     private readonly queue: EventQueue,
+    private readonly recovery: EventRecovery,
     config: ConfigService,
   ) {
     this.orderingWindowInMilliseconds =
       config.getOrThrow<number>('ORDERING_WINDOW_MS');
+    this.leaseDurationInMilliseconds =
+      config.getOrThrow<number>('LEASE_DURATION_MS');
   }
 
   /**
@@ -31,7 +37,13 @@ export class EventSelector {
    * again only once per call, so a busy queue is not searched in a loop.
    * @throws When MongoDB does not answer.
    */
-  async takeNext(): Promise<Event | null> {
+  async takeNext(): Promise<TakenEvent | null> {
+    const abandonedEvent = await this.recovery.retakeExpired(this.newLease());
+
+    if (abandonedEvent) {
+      return abandonedEvent;
+    }
+
     const eventFromKnownPatients = await this.takeFromReadyPatients();
 
     if (eventFromKnownPatients) {
@@ -43,13 +55,14 @@ export class EventSelector {
     return this.takeFromReadyPatients();
   }
 
-  private async takeFromReadyPatients(): Promise<Event | null> {
+  private async takeFromReadyPatients(): Promise<TakenEvent | null> {
     let patientId = this.readyPatients.shift();
 
     while (patientId !== undefined) {
       const event = await this.queue.takeEarliestOf(
         patientId,
         this.arrivedBefore(),
+        this.newLease(),
       );
 
       if (event) {
@@ -67,6 +80,10 @@ export class EventSelector {
       this.arrivedBefore(),
       PATIENTS_PER_SEARCH,
     );
+  }
+
+  private newLease(): Lease {
+    return createLease(this.leaseDurationInMilliseconds);
   }
 
   /** Latest arrival that already waited the ordering window. */

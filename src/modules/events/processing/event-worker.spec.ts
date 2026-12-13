@@ -2,15 +2,15 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { Event } from '../storage/event.schema.js';
-import { EventQueue } from '../storage/event-queue.js';
+import { TakenEvent } from '../storage/event.schema.js';
+import { EventResults } from '../storage/event-results.js';
 import { EventProcessor } from './event-processor.js';
 import { EventSelector } from './event-selector.js';
 import { EventWorker } from './event-worker.js';
 
 const POLL_INTERVAL = 500;
 
-function eventNumber(number: number): Event {
+function eventNumber(number: number): TakenEvent {
   return {
     _id: `event-${number}`,
     patientId: 'p-secret-1',
@@ -20,14 +20,18 @@ function eventNumber(number: number): Event {
     receivedAt: new Date(),
     duplicates: 0,
     status: 'processing',
+    attempts: 1,
+    leaseToken: `token-${number}`,
+    leaseExpiresAt: new Date(2026, 11, 12, 10, 1, number),
   };
 }
 
 describe('EventWorker', () => {
   const selector = { takeNext: vi.fn() };
-  const queue = { complete: vi.fn() };
+  const results = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
   const externalSystem = { process: vi.fn() };
   const logError = vi.spyOn(Logger.prototype, 'error');
+  const logWarning = vi.spyOn(Logger.prototype, 'warn');
   let finishCall: Array<() => void>;
   let worker: EventWorker;
 
@@ -35,13 +39,15 @@ describe('EventWorker', () => {
     const settings = {
       WORKER_CONCURRENCY: concurrency,
       WORKER_POLL_INTERVAL_MS: POLL_INTERVAL,
+      EXTERNAL_SYSTEM_TIMEOUT_MS: 15000,
     };
     const config = {
       getOrThrow: (name: keyof typeof settings) => settings[name],
     };
     const processor = new EventProcessor(
       externalSystem as unknown as ExternalSystem,
-      queue as unknown as EventQueue,
+      results as unknown as EventResults,
+      config as unknown as ConfigService,
     );
 
     return new EventWorker(
@@ -66,6 +72,9 @@ describe('EventWorker', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     logError.mockImplementation(() => undefined);
+    logWarning.mockImplementation(() => undefined);
+    results.findLatestProcessedOf.mockResolvedValue(null);
+    results.complete.mockResolvedValue(true);
     finishCall = [];
     externalSystem.process.mockImplementation(
       () =>
@@ -154,7 +163,7 @@ describe('EventWorker', () => {
     await settle();
 
     expect(calledEventIds()).toEqual(['event-1', 'event-2']);
-    expect(queue.complete).not.toHaveBeenCalled();
+    expect(results.complete).not.toHaveBeenCalled();
   });
 
   it('stops taking events at shutdown while it waits for new ones', async () => {
@@ -196,5 +205,56 @@ describe('EventWorker', () => {
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
 
     expect(selector.takeNext).toHaveBeenCalledTimes(1);
+  });
+
+  describe('at shutdown', () => {
+    const SHUTDOWN_LIMIT = 10_000;
+
+    it('waits for the running events before it lets the shutdown go on', async () => {
+      fillQueue();
+      worker = createWorker(2);
+      worker.onApplicationBootstrap();
+      await settle();
+      worker.onModuleDestroy();
+      const onDrained = vi.fn();
+
+      const draining = worker.beforeApplicationShutdown().then(onDrained);
+      await vi.advanceTimersByTimeAsync(SHUTDOWN_LIMIT - 1);
+      expect(onDrained).not.toHaveBeenCalled();
+
+      finishCall.forEach((finish) => finish());
+      await draining;
+
+      expect(results.complete).toHaveBeenCalledTimes(2);
+      expect(logWarning).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting after the limit and says how many events are left', async () => {
+      fillQueue();
+      worker = createWorker(2);
+      worker.onApplicationBootstrap();
+      await settle();
+      worker.onModuleDestroy();
+
+      const draining = worker.beforeApplicationShutdown();
+      await vi.advanceTimersByTimeAsync(SHUTDOWN_LIMIT);
+      await draining;
+
+      expect(logWarning).toHaveBeenCalledWith(
+        '2 events still running at shutdown, left to their leases',
+      );
+    });
+
+    it('does not wait for the poll interval when it is idle', async () => {
+      selector.takeNext.mockResolvedValue(null);
+      worker = createWorker(2);
+      worker.onApplicationBootstrap();
+      await settle();
+      worker.onModuleDestroy();
+
+      await worker.beforeApplicationShutdown();
+
+      expect(selector.takeNext).toHaveBeenCalledTimes(1);
+    });
   });
 });

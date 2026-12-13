@@ -2,15 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, PipelineStage } from 'mongoose';
 import { isDuplicateKeyError } from './duplicate-key-error.js';
+import { Lease } from './lease.js';
 import {
   Event,
   ONE_PROCESSING_EVENT_PER_PATIENT_INDEX,
+  TakenEvent,
 } from './event.schema.js';
 
-/** Where an event sits in the order of its patient, which is `ts` and then `_id`. */
-export type EventPosition = Pick<Event, '_id' | 'ts'>;
-
-/** The events seen as a queue: what a worker takes and what it finishes. */
+/** The events seen as a queue: how a worker finds the patients that are ready and takes their events. */
 @Injectable()
 export class EventQueue {
   constructor(@InjectModel(Event.name) private readonly model: Model<Event>) {}
@@ -48,6 +47,7 @@ export class EventQueue {
    * @param patientId - Patient to take from.
    * @param arrivedBefore - Latest arrival that already waited long enough. The
    * patient needs at least one pending event that arrived before it.
+   * @param lease - Lease the worker gets over the event.
    * @returns The event as it is now, or `null` when the patient is busy, has
    * nothing ready, or another worker was faster.
    * @throws When MongoDB does not confirm the update.
@@ -55,7 +55,8 @@ export class EventQueue {
   async takeEarliestOf(
     patientId: string,
     arrivedBefore: Date,
-  ): Promise<Event | null> {
+    lease: Lease,
+  ): Promise<TakenEvent | null> {
     const earliestEvent = await this.findEarliestPendingOf(patientId);
 
     if (earliestEvent === null) {
@@ -71,53 +72,7 @@ export class EventQueue {
       return null;
     }
 
-    return this.take(earliestEvent._id);
-  }
-
-  /**
-   * Finds the processed event that comes last in the order of its patient.
-   *
-   * @param patientId - Patient to look at.
-   * @returns Its position, or `null` when the patient has none processed.
-   * @throws When MongoDB does not answer.
-   */
-  async findLatestProcessedOf(
-    patientId: string,
-  ): Promise<EventPosition | null> {
-    const processedOfPatient = { patientId, status: 'processed' } as const;
-    const latestFirst = { ts: -1, _id: -1 } as const;
-
-    return this.model
-      .findOne(processedOfPatient)
-      .sort(latestFirst)
-      .select({ ts: 1 })
-      .lean<EventPosition>();
-  }
-
-  /**
-   * Marks an event as processed and keeps what the external system answered.
-   *
-   * @param eventId - Event that finished.
-   * @param outcome - Answer of the external system.
-   * @param outOfOrder - Whether a newer event of the patient was processed before.
-   * @throws When MongoDB does not confirm the update.
-   */
-  async complete(
-    eventId: string,
-    outcome: Record<string, unknown>,
-    outOfOrder: boolean,
-  ): Promise<void> {
-    const storedEvent = { _id: eventId };
-    const markAsProcessed = {
-      $set: {
-        status: 'processed',
-        processedAt: new Date(),
-        outcome,
-        outOfOrder,
-      },
-    };
-
-    await this.model.updateOne(storedEvent, markAsProcessed);
+    return this.take(earliestEvent._id, lease);
   }
 
   private async findBusyPatients(): Promise<string[]> {
@@ -187,10 +142,19 @@ export class EventQueue {
    * Marks the event as processing only if it is still pending. A duplicate key
    * error means the patient became busy in the meantime, which is not a failure.
    */
-  private async take(eventId: string): Promise<Event | null> {
+  private async take(
+    eventId: string,
+    lease: Lease,
+  ): Promise<TakenEvent | null> {
     const stillPending = { _id: eventId, status: 'pending' } as const;
     const markAsProcessing = {
-      $set: { status: 'processing', startedAt: new Date() },
+      $set: {
+        status: 'processing',
+        startedAt: new Date(),
+        leaseToken: lease.token,
+        leaseExpiresAt: lease.expiresAt,
+      },
+      $inc: { attempts: 1 },
     };
 
     try {
@@ -198,7 +162,7 @@ export class EventQueue {
         .findOneAndUpdate(stillPending, markAsProcessing, {
           returnDocument: 'after',
         })
-        .lean<Event>();
+        .lean<TakenEvent>();
     } catch (error) {
       if (isDuplicateKeyError(error)) {
         return null;

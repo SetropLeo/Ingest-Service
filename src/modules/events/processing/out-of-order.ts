@@ -1,4 +1,4 @@
-import { EventPosition } from '../storage/event-queue.js';
+import { EventPosition } from '../storage/event-results.js';
 
 /**
  * Tells whether an event comes after another one in the order of its patient,
