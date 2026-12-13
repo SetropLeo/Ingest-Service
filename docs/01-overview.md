@@ -24,6 +24,11 @@ Infrastructure decisions that apply to the whole service:
 | Runtime: Node.js 24 | [ADR 0002](decisions/0002-use-nodejs-24.md) |
 | Database: MongoDB standalone, no replica set | [ADR 0003](decisions/0003-mongodb-standalone-without-replica-set.md) |
 | Answer an event only after a durable write | [ADR 0004](decisions/0004-acknowledge-events-after-durable-write.md) |
+| Health routes: liveness separate from readiness | [ADR 0005](decisions/0005-separate-liveness-from-readiness.md) |
+| Version in the URL, declared by each controller | [ADR 0006](decisions/0006-version-in-the-url-declared-by-each-controller.md) |
+| Refuse invalid input instead of changing it | [ADR 0007](decisions/0007-refuse-input-instead-of-changing-it.md) |
+| Keep clinical data out of logs and error answers | [ADR 0008](decisions/0008-keep-clinical-data-out-of-logs-and-errors.md) |
+| Test with mocks, without a real database | [ADR 0009](decisions/0009-test-with-mocks.md) |
 
 ## 3. Roles and Permissions
 
@@ -37,6 +42,7 @@ There are no roles. Authentication and authorization are out of scope: callers a
 | 2026-12-12 | Database step: MongoDB in Compose, connection module in the application. ADR 0003 accepted |
 | 2026-12-12 | Health check step: `GET /v1/livez`, `GET /v1/healthz`, a Compose health check and the first tests, with mocks |
 | 2026-12-12 | Event step: `POST /events` validates and stores events with a durable write, `503` when MongoDB fails. ADR 0004 accepted |
+| 2026-12-13 | ADRs 0005 to 0009 accepted: health routes, versioning, input refusal, clinical data in logs, tests with mocks |
 
 ## 5. Relationship Between Areas
 

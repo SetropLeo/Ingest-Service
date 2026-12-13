@@ -25,7 +25,21 @@ The data is clinical, so an event that was answered with success must not be los
 All figures were measured on one development machine, by hand, against a real MongoDB in Docker. The tests use mocks and do not repeat them.
 
 - **Durability.** 20 events were answered with `202` and MongoDB was killed with `SIGKILL` right after. All 20 were there after the restart.
-- **Fast failure.** `503` came in about 1 s with MongoDB stopped. With MongoDB frozen it came in about 1 s typically and 3.5 s at worst. The driver has no working limit for a whole operation: `timeoutMS` has no effect in the installed driver 7.9.1 (its own source marks it as such), so three limits of 1 s each are set: server selection, connection and socket. The worst case is more than one limit because an operation can pass through more than one stage. `bufferCommands` is off, so Mongoose does not hold an operation while disconnected.
+- **Fast failure.** `503` came in about 1 s with MongoDB stopped. With MongoDB frozen it came in about 1 s typically and 3.5 s at worst. The settings are in the table below. The driver has no working limit for a whole operation: `timeoutMS` has no effect in the installed driver 7.9.1 (its own source marks it as such), so three limits are set, one per stage. The worst case is more than one limit because an operation can pass through more than one stage.
+
+  | Option | What it does | Default | Set to |
+  |---|---|---|---|
+  | `writeConcern.w` | How many nodes must confirm the write. `majority` on one node is the node itself | `1` in the driver | `majority` |
+  | `writeConcern.journal` | The write is confirmed only after it reached the on-disk journal | Not set: the server decides, and the journal is flushed at intervals | `true` |
+  | `bufferCommands` (Mongoose) | While disconnected, Mongoose holds operations until the connection returns | On | `false`, so an operation fails at once |
+  | `serverSelectionTimeoutMS` | How long the driver looks for a usable server before failing | 30 s | 1 s |
+  | `connectTimeoutMS` | How long one attempt to open a connection may take | 30 s | 1 s |
+  | `socketTimeoutMS` | How long an open connection may stay silent while an operation waits | 0 (no limit) | 1 s |
+
+  Defaults are from the [driver connection options](https://www.mongodb.com/docs/drivers/node/current/connect/connection-options/) and the [Mongoose connection guide](https://mongoosejs.com/docs/connections.html).
+
+  Why 1 s: it was the value that kept the worst case short. With 3 s per stage one request took 9.5 s and another did not return in 30 s. With 1.5 s the worst was 4.9 s. With 1 s it was 3.5 s. Lower values were not tried, and the time a sender waits before it gives up is not known, so 1 s is a measured compromise and not a derived number.
+- **No hard limit per request was added.** The worst case measured is 3.5 s, and a hard limit would need more code (a timeout around each call, and handling of the operation that keeps running underneath). Revisit it if a stage is found that the three limits do not cover.
 - **A `503` does not mean the event was not stored.** With MongoDB frozen, one event answered with `503` was stored when MongoDB came back. The sender's retry then creates a duplicate. Deduplication does not exist yet ([backend architecture §9](../architecture/c4/backend/architecture.md#9-open-items)).
 - **The 1 s socket limit applies to every operation on this connection**, not only to inserts. An index build or a heavy query above 1 s fails. Keep it in mind when indexes are added.
 - **Startup.** With MongoDB unreachable at startup, the application now gives up after about 34 s, not about 5 minutes, because the same limits apply to the first connection.

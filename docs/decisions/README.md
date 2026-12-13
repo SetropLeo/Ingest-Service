@@ -10,14 +10,20 @@
 | [0002](0002-use-nodejs-24.md) | Use Node.js 24 | Accepted | 2026-12-12 |
 | [0003](0003-mongodb-standalone-without-replica-set.md) | Run MongoDB as a standalone instance, without a replica set | Accepted | 2026-12-12 |
 | [0004](0004-acknowledge-events-after-durable-write.md) | Acknowledge an event only after a durable write | Accepted | 2026-12-12 |
+| [0005](0005-separate-liveness-from-readiness.md) | Separate liveness from readiness in the health routes | Accepted | 2026-12-13 |
+| [0006](0006-version-in-the-url-declared-by-each-controller.md) | Put the version in the URL, declared by each controller | Accepted | 2026-12-13 |
+| [0007](0007-refuse-input-instead-of-changing-it.md) | Refuse invalid input instead of silently changing it | Accepted | 2026-12-13 |
+| [0008](0008-keep-clinical-data-out-of-logs-and-errors.md) | Keep clinical data out of logs and error answers | Accepted | 2026-12-13 |
+| [0009](0009-test-with-mocks.md) | Test with mocks, without a real database | Accepted | 2026-12-13 |
 
 ## When to Open an ADR
 
 - A decision that changes the structure/convention of the documentation itself, not just the content of a specific area.
 - An architectural decision that **reverses or replaces** a previous decision already documented — the ADR makes that change traceable, instead of a silent edit that erases the reason for the old decision.
 - A decision that affects more than one area and has no single natural owner in one `architecture.md`.
+- A decision that matters for how the service behaves or how it is defended, even when it belongs to a single area.
 
-Technical decisions specific to one area (e.g. "use X as the Backend's ORM") remain recorded with their full rationale inside that area's own architecture document (`../architecture/c4/<area>/architecture.md`) — they do not need their own ADR, unless the decision is reversed later and it is worth keeping the history of the change. Example: TypeScript 6, ESM, oxlint and Prettier are recorded in [backend architecture §2](../architecture/c4/backend/architecture.md#2-technology-stack), not as ADRs.
+Minor tool and setting choices stay in the area document (`../architecture/c4/<area>/architecture.md`) with their rationale: they do not need an ADR. Example: TypeScript 6, ESM, oxlint and Prettier are recorded in [backend architecture §2](../architecture/c4/backend/architecture.md#2-technology-stack). A code comment stays short and points to the ADR instead of carrying the reasoning.
 
 ## Numbering
 
