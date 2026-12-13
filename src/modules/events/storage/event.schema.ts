@@ -44,6 +44,13 @@ export class Event {
   /** What the external system answered. */
   @Prop({ type: Object })
   outcome?: Record<string, unknown>;
+
+  /**
+   * Whether a newer event of the same patient was processed before this one.
+   * It is saved with the outcome, so a processed event always has it.
+   */
+  @Prop()
+  outOfOrder?: boolean;
 }
 
 /** Event to be stored. The schema fills in the fields of the processing. */

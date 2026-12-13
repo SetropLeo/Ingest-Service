@@ -99,15 +99,22 @@ export class EventQueue {
    *
    * @param eventId - Event that finished.
    * @param outcome - Answer of the external system.
+   * @param outOfOrder - Whether a newer event of the patient was processed before.
    * @throws When MongoDB does not confirm the update.
    */
   async complete(
     eventId: string,
     outcome: Record<string, unknown>,
+    outOfOrder: boolean,
   ): Promise<void> {
     const storedEvent = { _id: eventId };
     const markAsProcessed = {
-      $set: { status: 'processed', processedAt: new Date(), outcome },
+      $set: {
+        status: 'processed',
+        processedAt: new Date(),
+        outcome,
+        outOfOrder,
+      },
     };
 
     await this.model.updateOne(storedEvent, markAsProcessed);
