@@ -42,6 +42,47 @@ export class EventsRepository implements OnModuleInit {
     }
   }
 
+  /**
+   * Takes the oldest pending event and marks it as processing, in one operation,
+   * so two workers never take the same event.
+   *
+   * @returns The event as it is now, or `null` when none is pending.
+   * @throws When MongoDB does not confirm the update.
+   */
+  async takeNext(): Promise<Event | null> {
+    const pendingEvent = { status: 'pending' } as const;
+    const markAsProcessing = {
+      $set: { status: 'processing', startedAt: new Date() },
+    };
+    const oldestFirst = { ts: 1 } as const;
+
+    return this.model
+      .findOneAndUpdate(pendingEvent, markAsProcessing, {
+        sort: oldestFirst,
+        returnDocument: 'after',
+      })
+      .lean<Event>();
+  }
+
+  /**
+   * Marks an event as processed and keeps what the external system answered.
+   *
+   * @param eventId - Event that finished.
+   * @param outcome - Answer of the external system.
+   * @throws When MongoDB does not confirm the update.
+   */
+  async complete(
+    eventId: string,
+    outcome: Record<string, unknown>,
+  ): Promise<void> {
+    const storedEvent = { _id: eventId };
+    const markAsProcessed = {
+      $set: { status: 'processed', processedAt: new Date(), outcome },
+    };
+
+    await this.model.updateOne(storedEvent, markAsProcessed);
+  }
+
   private async countDuplicate(eventId: string): Promise<void> {
     const storedEvent = { _id: eventId };
     const addOneDuplicate = { $inc: { duplicates: 1 } };
