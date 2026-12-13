@@ -36,7 +36,7 @@ Every external/factual claim (library capability, behavior of a third-party serv
 
 ## 8. Tracking a Reversed Decision
 
-When a previous decision changes, do not correct only the first mention — search (grep) for every place where the old term was referenced, justified, or used as a basis by another decision (including in another area/architecture document) and update the whole chain in the same pass. If the change is structural enough to deserve formal history, open an ADR in [`../decisions/`](../decisions/README.md) instead of silently editing.
+ADRs are the exception: an accepted ADR is never edited, and a change is recorded in a new ADR that links to the old one ([decisions/README.md](../decisions/README.md#accepted-adrs-are-not-edited)). For everything else, when a previous decision changes, do not correct only the first mention — search (grep) for every place where the old term was referenced, justified, or used as a basis by another decision (including in another area/architecture document) and update the whole chain in the same pass (not the ADRs, see above). If the change is structural enough to deserve formal history, open an ADR in [`../decisions/`](../decisions/README.md) instead of silently editing.
 
 ## 9. Open Items
 
