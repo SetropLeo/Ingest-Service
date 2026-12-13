@@ -3,6 +3,7 @@ import { plainToInstance, Type } from 'class-transformer';
 import {
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsString,
   Max,
   Min,
@@ -69,6 +70,13 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1)
   MAX_ATTEMPTS: number = 10;
+
+  /** Share of the simulated calls that fail, from 0 (none) to 1 (all). It is for provoking failures. */
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  EXTERNAL_SYSTEM_FAILURE_RATE: number = 0;
 }
 
 /**
