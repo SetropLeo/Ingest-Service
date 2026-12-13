@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { describeError } from '../../../infrastructure/logging/describe-error.js';
-import { Event } from '../storage/event.schema.js';
+import { TakenEvent } from '../storage/event.schema.js';
 import { EventProcessor } from './event-processor.js';
 import { EventSelector } from './event-selector.js';
 
@@ -65,7 +65,7 @@ export class EventWorker implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Returns `null` when nothing is pending or the database failed. */
-  private async takeNextEvent(): Promise<Event | null> {
+  private async takeNextEvent(): Promise<TakenEvent | null> {
     try {
       return await this.selector.takeNext();
     } catch (error) {
@@ -77,7 +77,7 @@ export class EventWorker implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private startProcessing(event: Event): void {
+  private startProcessing(event: TakenEvent): void {
     const processing = this.processor
       .process(event)
       .finally(() => this.running.delete(processing));

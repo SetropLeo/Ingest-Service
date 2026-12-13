@@ -2,15 +2,15 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { Event } from '../storage/event.schema.js';
-import { EventQueue } from '../storage/event-queue.js';
+import { TakenEvent } from '../storage/event.schema.js';
+import { EventResults } from '../storage/event-results.js';
 import { EventProcessor } from './event-processor.js';
 import { EventSelector } from './event-selector.js';
 import { EventWorker } from './event-worker.js';
 
 const POLL_INTERVAL = 500;
 
-function eventNumber(number: number): Event {
+function eventNumber(number: number): TakenEvent {
   return {
     _id: `event-${number}`,
     patientId: 'p-secret-1',
@@ -20,12 +20,15 @@ function eventNumber(number: number): Event {
     receivedAt: new Date(),
     duplicates: 0,
     status: 'processing',
+    attempts: 1,
+    leaseToken: `token-${number}`,
+    leaseExpiresAt: new Date(2026, 11, 12, 10, 1, number),
   };
 }
 
 describe('EventWorker', () => {
   const selector = { takeNext: vi.fn() };
-  const queue = { complete: vi.fn() };
+  const results = { complete: vi.fn(), findLatestProcessedOf: vi.fn() };
   const externalSystem = { process: vi.fn() };
   const logError = vi.spyOn(Logger.prototype, 'error');
   let finishCall: Array<() => void>;
@@ -35,13 +38,15 @@ describe('EventWorker', () => {
     const settings = {
       WORKER_CONCURRENCY: concurrency,
       WORKER_POLL_INTERVAL_MS: POLL_INTERVAL,
+      EXTERNAL_SYSTEM_TIMEOUT_MS: 15000,
     };
     const config = {
       getOrThrow: (name: keyof typeof settings) => settings[name],
     };
     const processor = new EventProcessor(
       externalSystem as unknown as ExternalSystem,
-      queue as unknown as EventQueue,
+      results as unknown as EventResults,
+      config as unknown as ConfigService,
     );
 
     return new EventWorker(
@@ -154,7 +159,7 @@ describe('EventWorker', () => {
     await settle();
 
     expect(calledEventIds()).toEqual(['event-1', 'event-2']);
-    expect(queue.complete).not.toHaveBeenCalled();
+    expect(results.complete).not.toHaveBeenCalled();
   });
 
   it('stops taking events at shutdown while it waits for new ones', async () => {

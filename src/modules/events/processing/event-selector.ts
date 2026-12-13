@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventQueue } from '../storage/event-queue.js';
-import { Event } from '../storage/event.schema.js';
+import { TakenEvent } from '../storage/event.schema.js';
+import { createLease } from '../storage/lease.js';
 
 const PATIENTS_PER_SEARCH = 100;
 
@@ -14,6 +15,7 @@ const PATIENTS_PER_SEARCH = 100;
 @Injectable()
 export class EventSelector {
   private readonly orderingWindowInMilliseconds: number;
+  private readonly leaseDurationInMilliseconds: number;
   private readyPatients: string[] = [];
 
   constructor(
@@ -22,6 +24,8 @@ export class EventSelector {
   ) {
     this.orderingWindowInMilliseconds =
       config.getOrThrow<number>('ORDERING_WINDOW_MS');
+    this.leaseDurationInMilliseconds =
+      config.getOrThrow<number>('LEASE_DURATION_MS');
   }
 
   /**
@@ -31,7 +35,7 @@ export class EventSelector {
    * again only once per call, so a busy queue is not searched in a loop.
    * @throws When MongoDB does not answer.
    */
-  async takeNext(): Promise<Event | null> {
+  async takeNext(): Promise<TakenEvent | null> {
     const eventFromKnownPatients = await this.takeFromReadyPatients();
 
     if (eventFromKnownPatients) {
@@ -43,13 +47,14 @@ export class EventSelector {
     return this.takeFromReadyPatients();
   }
 
-  private async takeFromReadyPatients(): Promise<Event | null> {
+  private async takeFromReadyPatients(): Promise<TakenEvent | null> {
     let patientId = this.readyPatients.shift();
 
     while (patientId !== undefined) {
       const event = await this.queue.takeEarliestOf(
         patientId,
         this.arrivedBefore(),
+        createLease(this.leaseDurationInMilliseconds),
       );
 
       if (event) {

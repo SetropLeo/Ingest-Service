@@ -45,6 +45,18 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(0)
   ORDERING_WINDOW_MS: number = 2000;
+
+  /** How long a worker owns an event it took. After that, another may take it. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  LEASE_DURATION_MS: number = 30000;
+
+  /** Longest wait for the external system before the call is cancelled. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  EXTERNAL_SYSTEM_TIMEOUT_MS: number = 15000;
 }
 
 /**
@@ -68,6 +80,16 @@ export function validateEnvironment(
     });
 
     throw new Error(`Invalid environment variables: ${problems.join('; ')}`);
+  }
+
+  const leaseOutlastsTimeout =
+    environment.LEASE_DURATION_MS > environment.EXTERNAL_SYSTEM_TIMEOUT_MS;
+
+  if (!leaseOutlastsTimeout) {
+    // Otherwise a lease could expire during a call that is still allowed to run.
+    throw new Error(
+      'Invalid environment variables: LEASE_DURATION_MS must be longer than EXTERNAL_SYSTEM_TIMEOUT_MS',
+    );
   }
 
   return environment;

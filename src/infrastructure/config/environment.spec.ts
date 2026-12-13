@@ -13,6 +13,8 @@ describe('validateEnvironment', () => {
       WORKER_POLL_INTERVAL_MS: 500,
       EXTERNAL_SYSTEM_DELAY_MS: 5000,
       ORDERING_WINDOW_MS: 2000,
+      LEASE_DURATION_MS: 30000,
+      EXTERNAL_SYSTEM_TIMEOUT_MS: 15000,
     });
   });
 
@@ -46,6 +48,8 @@ describe('validateEnvironment', () => {
     ['EXTERNAL_SYSTEM_DELAY_MS', 'soon'],
     ['ORDERING_WINDOW_MS', '-1'],
     ['ORDERING_WINDOW_MS', '1.5'],
+    ['LEASE_DURATION_MS', '0'],
+    ['EXTERNAL_SYSTEM_TIMEOUT_MS', '0'],
   ])('refuses %s set to %s', (name, value) => {
     const config = { ...validConfig, [name]: value };
 
@@ -60,5 +64,33 @@ describe('validateEnvironment', () => {
 
     expect(() => validateEnvironment(config)).toThrow(/PORT/);
     expect(() => validateEnvironment(config)).not.toThrow(/hunter2|secret/);
+  });
+
+  it.each([
+    ['equal to', '15000'],
+    ['shorter than', '20000'],
+  ])(
+    'refuses a lease %s the timeout of the external system',
+    (_name, timeout) => {
+      const config = {
+        ...validConfig,
+        LEASE_DURATION_MS: '15000',
+        EXTERNAL_SYSTEM_TIMEOUT_MS: timeout,
+      };
+
+      expect(() => validateEnvironment(config)).toThrow(
+        /LEASE_DURATION_MS.*EXTERNAL_SYSTEM_TIMEOUT_MS/,
+      );
+    },
+  );
+
+  it('accepts a lease longer than the timeout', () => {
+    const config = {
+      ...validConfig,
+      LEASE_DURATION_MS: '15001',
+      EXTERNAL_SYSTEM_TIMEOUT_MS: '15000',
+    };
+
+    expect(() => validateEnvironment(config)).not.toThrow();
   });
 });

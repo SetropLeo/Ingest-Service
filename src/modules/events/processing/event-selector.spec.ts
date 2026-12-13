@@ -1,13 +1,14 @@
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventQueue } from '../storage/event-queue.js';
-import { Event } from '../storage/event.schema.js';
+import { TakenEvent } from '../storage/event.schema.js';
 import { EventSelector } from './event-selector.js';
 
 const ORDERING_WINDOW = 2000;
+const LEASE_DURATION = 30000;
 const NOW = new Date('2026-12-12T10:00:10Z');
 
-function takenEvent(patientId: string): Event {
+function takenEvent(patientId: string): TakenEvent {
   return {
     _id: `event-of-${patientId}`,
     patientId,
@@ -17,6 +18,9 @@ function takenEvent(patientId: string): Event {
     receivedAt: NOW,
     duplicates: 0,
     status: 'processing',
+    attempts: 1,
+    leaseToken: 'token',
+    leaseExpiresAt: NOW,
   };
 }
 
@@ -34,7 +38,13 @@ describe('EventSelector', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const config = { getOrThrow: () => ORDERING_WINDOW };
+    const settings = {
+      ORDERING_WINDOW_MS: ORDERING_WINDOW,
+      LEASE_DURATION_MS: LEASE_DURATION,
+    };
+    const config = {
+      getOrThrow: (name: keyof typeof settings) => settings[name],
+    };
     selector = new EventSelector(
       queue as unknown as EventQueue,
       config as unknown as ConfigService,
@@ -125,5 +135,19 @@ describe('EventSelector', () => {
 
     await expect(selector.takeNext()).resolves.toBeNull();
     expect(queue.takeEarliestOf).not.toHaveBeenCalled();
+  });
+
+  it('gives every take a lease of its own that lasts the configured time', async () => {
+    queue.findReadyPatients.mockResolvedValue(['p1', 'p2']);
+    takeEveryPatient();
+
+    await selector.takeNext();
+    await selector.takeNext();
+
+    const leases = queue.takeEarliestOf.mock.calls.map(([, , lease]) => lease);
+    expect(leases[0].expiresAt).toEqual(
+      new Date(NOW.getTime() + LEASE_DURATION),
+    );
+    expect(leases[0].token).not.toBe(leases[1].token);
   });
 });
