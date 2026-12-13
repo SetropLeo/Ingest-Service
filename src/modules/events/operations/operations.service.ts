@@ -1,4 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { EventRequeue } from '../storage/event-requeue.js';
 import { EventStatistics } from '../storage/event-statistics.js';
 
 /** The state of the queue, for the people who run the service. */
@@ -12,7 +17,10 @@ export interface QueueStats {
 
 @Injectable()
 export class OperationsService {
-  constructor(private readonly statistics: EventStatistics) {}
+  constructor(
+    private readonly statistics: EventStatistics,
+    private readonly requeue: EventRequeue,
+  ) {}
 
   /**
    * Tells how many events wait, run and failed, and how long the oldest
@@ -31,6 +39,28 @@ export class OperationsService {
       failed: counts.failed,
       oldestPendingAgeSeconds: this.ageInSeconds(oldestArrival),
     };
+  }
+
+  /**
+   * Puts a failed event back in the queue to be tried again.
+   *
+   * @param eventId - Event to try again.
+   * @returns The id of the event.
+   * @throws NotFoundException When there is no such event.
+   * @throws ConflictException When the event has not failed.
+   */
+  async retryFailedEvent(eventId: string): Promise<{ id: string }> {
+    const result = await this.requeue.requeueFailed(eventId);
+
+    if (result === 'not-found') {
+      throw new NotFoundException('Event not found');
+    }
+
+    if (result === 'not-failed') {
+      throw new ConflictException('Only a failed event can be retried');
+    }
+
+    return { id: eventId };
   }
 
   private ageInSeconds(arrival: Date | null): number | null {
