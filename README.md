@@ -1,36 +1,26 @@
 # Ingest Service
 
-Data ingestion service built with NestJS and MongoDB.
+A NestJS and MongoDB service that accepts patient events over HTTP, processes each one in the background and stores the result. Processing calls a slow external system, simulated here with a real 5 second delay per event. The data is clinical: an event must not be lost or counted twice, the events of one patient must be applied in order, and a sender must get its answer at once.
 
-## Prerequisites
+The design is in [docs/](docs/README.md). This file is the short version: how to run it, how it answers each operating condition, which decisions have a price, and which problems are still open.
 
-- Docker with Docker Compose, to run in a container.
-- Node.js 24 and npm, to run without Docker.
+## Run it
 
-## Run with Docker
+Needs Docker with Compose. Without Docker, Node.js 24 and npm.
 
 ```bash
-docker compose up --build
+docker compose up --build --wait
+curl -i -X POST http://localhost:3000/events -H 'Content-Type: application/json' \
+  -d '{"patientId":"p1","type":"heart-rate","data":{"bpm":72},"ts":"2026-12-12T10:00:00Z"}'
 ```
 
-This starts MongoDB and the API. The API waits for MongoDB to be healthy, then listens on `http://localhost:3000`. Add `--wait` to make the command return only once both containers are healthy.
+Stop it with `docker compose down`. Add `-v` to delete the data too, which is also how to clear data left by an older local run.
 
-Stop it with `docker compose down`. Add `-v` to also delete the MongoDB data volume.
-
-## Run without Docker
-
-Start only MongoDB, which is published on `127.0.0.1:27017`:
+To run the API on your machine, start only MongoDB and then the API:
 
 ```bash
 docker compose up -d mongo
-```
-
-Then run the API on your machine:
-
-```bash
-cp .env.example .env
-npm ci
-npm run start:dev
+cp .env.example .env && npm ci && npm run start:dev
 ```
 
 ## See it hold up
@@ -40,17 +30,15 @@ npm ci
 npm run demo
 ```
 
-One command, about 3 minutes plus the first image build, needs Docker and Node.js 24. It starts its own environment, in a Compose project called `ingest-demo` (`docker-compose.demo.yml`): MongoDB and **two** instances of the API, on ports 3101, 3102 and 27117, so it does not touch the normal environment. The external system takes the real 5 seconds per event. Then it:
+It needs Docker and Node.js 24, takes about 3 minutes plus the first image build, and uses its own Compose project (`ingest-demo`, ports 3101, 3102 and 27117), so it does not touch the environment above. It starts MongoDB and two instances of the API with the real 5 second delay, and then:
 
-1. Sends 1,000 unique events per minute for 2 minutes, from 200 patients. Each patient sends its events in small bursts, so the events of one patient wait for each other and the two instances compete for them.
-2. Sends about 10% of the events again: some at the same moment, some later, some written another way (other key order and time zone).
-3. Sends the events of a patient out of order, inside the ordering window, and 10 of them very late, long after newer events of their patient.
-4. Kills one instance with `SIGKILL` in the middle of the load, while it runs events, and starts it again 10 seconds later. The sender behaves like a real one: it spreads the requests over both instances, has a timeout, and resends what got no `202` to the other instance.
-5. Waits for the queue to empty and compares the database with what the sender knows. Each check prints what was expected and what was seen. Any failure makes the command exit with code 1.
+1. sends 1,000 unique events per minute for 2 minutes, from 200 patients, in small bursts per patient;
+2. repeats about 10% of them: at the same moment, later, or written another way (other key order, other time zone);
+3. sends events of a patient out of order, and 10 of them very late;
+4. kills one instance with `SIGKILL` while it runs events, and starts it again 10 seconds later. The sender spreads requests over both instances and resends what got no `202`;
+5. waits for the queue to empty and compares the database with what the sender knows. Any failed check makes the command exit with code 1.
 
-It prints a line every 5 seconds while it runs, and removes the containers, the volume, the network and the image at the end, also when a check fails, when something throws and when you press Ctrl+C. The events are generated from a seed, so a run can be repeated.
-
-Output of a run:
+It removes everything it started, also on failure and on Ctrl+C. The events come from a seed, so a run can be repeated. Output of a run:
 
 ```text
 Checks
@@ -73,260 +61,181 @@ Numbers
   Response time p95 / max    4 ms / 63 ms
   Largest backlog            435 events waiting or running
   Everything processed after 147 s
-
-All checks passed.
 ```
 
-"Duplicates absorbed" is a lower bound: a request that got no answer may also have been stored and counted. The overlap check compares `startedAt` and `processedAt` of consecutive events of a patient. To show that the checks can fail, the demo was also run against a build with the unique index made non-unique (139 overlaps) and against one that never flags `outOfOrder` (10 unflagged events, 0 of 10 late events flagged). Both failed as they should.
+"Duplicates absorbed" is a lower bound: a request that got no answer may also have been stored. To show the checks can fail, the demo was also run against a build with the unique index made non-unique (139 overlaps) and against one that never sets `outOfOrder` (0 of 10 late events flagged). Both failed. Options: `--minutes` (2), `--rate` (1000), `--patients` (200), `--seed` (42) and `--keep`, which leaves the environment up (remove it with `docker compose -f docker-compose.demo.yml down --volumes`). It is one run on one machine, not a benchmark.
 
-Options, on the command line or as `DEMO_*` variables: `--minutes` (2), `--rate` events per minute (1000), `--patients` (200), `--seed` (42) and `--keep`, which leaves the environment running to look at it (remove it with `docker compose -f docker-compose.demo.yml down --volumes`).
+## Architecture
 
-## Events
+One NestJS application, one MongoDB collection, `events`. The collection is also the queue, and the worker runs inside the application, so accepting an event is one write.
 
-`POST /events` accepts one event and answers `202` only after it is written to disk in MongoDB. `POST /v1/events` is the same route with the version in the URL.
-
-```bash
-curl -i -X POST http://localhost:3000/events \
-  -H 'Content-Type: application/json' \
-  -d '{"patientId":"p1","type":"heart-rate","data":{"bpm":72},"ts":"2026-12-12T10:00:00Z"}'
+```mermaid
+flowchart LR
+    Sender((Sender)) -->|POST /events| Api[Controller: validate, hash the content]
+    Api -->|insert, journal write, then 202| Events[(events collection)]
+    Events -->|pending| Worker[Worker, up to 200 at once per instance]
+    Worker -->|atomic take, lease 30 s| Events
+    Worker -->|call, 15 s timeout, event id| External[External system, 5 s]
+    External -->|answer| Worker
+    Worker -->|record with lease token| Events
 ```
 
-```text
-HTTP/1.1 202 Accepted
-{"id":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}
+States of an event, all in the same document:
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: stored, 202 sent
+    pending --> processing: patient free, ordering window passed
+    processing --> processed: answer recorded
+    processing --> processing: crash or failed call, taken again when the lease or retry wait ends
+    processing --> failed: 10 attempts used
+    failed --> pending: POST /v1/events/:id/retry
 ```
+
+Code layout (`src/`): `infrastructure/` is technology and never imports `modules/`; a module never imports another module ([ADR 0012](docs/decisions/0012-one-module-per-business-subject.md), checked by `npm run lint`).
+
+| Folder | What it holds |
+|---|---|
+| `infrastructure/config/` | Validation of the environment at startup |
+| `infrastructure/database/` | MongoDB connection, write concern and time limits |
+| `infrastructure/external-system/` | The external system as an abstract class, and the simulated one |
+| `infrastructure/logging/` | Turns an error into a name and code, never a message |
+| `modules/health/` | `GET /v1/livez` and `GET /v1/healthz` |
+| `modules/events/ingestion/` | Controller, validation, identity of an event |
+| `modules/events/processing/` | Worker, selector of the next event, processor, failure handler |
+| `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results, failures, statistics |
+| `modules/events/operations/` | Statistics and retry routes |
+| `scripts/demo/` | The demonstration |
+
+## How each operating condition is answered
+
+| Condition | Solution | Where |
+|---|---|---|
+| 1,000 events per minute for hours, expected to grow | 5 s per event with 200 at once is `200 * 60 / 5 = 2400` per minute per instance. The call is waiting, not computing, so one process holds it. More capacity: `WORKER_CONCURRENCY` or more instances, which share the queue safely | [event-worker.ts](src/modules/events/processing/event-worker.ts), [event-queue.ts](src/modules/events/storage/event-queue.ts), [ADR 0013](docs/decisions/0013-queue-in-mongodb-worker-in-the-app.md) |
+| Senders retry and repeat events | The `_id` is the SHA-256 of `patientId`, `type`, `ts` and `data` (keys sorted, `ts` normalized). MongoDB refuses a second copy, even for simultaneous sends. A repeat gets `202`, the same `id`, and is counted in `duplicates` | [event-identity.ts](src/modules/events/ingestion/event-identity.ts), [events.repository.ts](src/modules/events/storage/events.repository.ts), [ADR 0010](docs/decisions/0010-identify-an-event-by-its-content.md) |
+| No guarantee of order; the result depends on the sequence | One event at a time per patient, in `ts` order, enforced by a unique partial index, so it holds across instances. A 2 s window puts in order what arrives close together. A later event is processed and flagged `outOfOrder` | [event-selector.ts](src/modules/events/processing/event-selector.ts), [event.schema.ts](src/modules/events/storage/event.schema.ts), [out-of-order.ts](src/modules/events/processing/out-of-order.ts), [ADR 0014](docs/decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
+| Never lost | `202` only after a write acknowledged by the journal (`w: majority, j: true`). If MongoDB does not confirm, the answer is `503` and the sender retries | [database.module.ts](src/infrastructure/database/database.module.ts), [ingest.service.ts](src/modules/events/ingestion/ingest.service.ts), [ADR 0004](docs/decisions/0004-acknowledge-events-after-durable-write.md) |
+| Never counted twice | The identity above, and an outcome recorded only by the holder of the current lease token | [event-results.ts](src/modules/events/storage/event-results.ts), [ADR 0015](docs/decisions/0015-call-at-least-once-record-the-outcome-once.md) |
+| Processes are killed at any moment | A 30 s lease with a unique token. An expired lease is taken over atomically while the status stays `processing`, so the patient's order holds. A graceful stop waits up to 10 s for running events. Compose restarts a dead process | [lease.ts](src/modules/events/storage/lease.ts), [event-recovery.ts](src/modules/events/storage/event-recovery.ts), [event-worker.ts](src/modules/events/processing/event-worker.ts), [docker-compose.yml](docker-compose.yml) |
+| The external call fails | Retry with waits of 5 s doubling to 5 min, 10 attempts, about 20 minutes. Then `failed`, which holds the patient until `retry` | [failure-handler.ts](src/modules/events/processing/failure-handler.ts), [retry-delay.ts](src/modules/events/processing/retry-delay.ts), [ADR 0016](docs/decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md) |
+| The sender must get an answer at once | The controller only validates and writes. Processing never runs in the request. Measured p95 of 4 ms in the demonstration | [events.controller.ts](src/modules/events/ingestion/events.controller.ts) |
+
+Guarantee in one line: the external call happens at least once, and the outcome is recorded once. Every call carries the event `id`, so a real external system can ignore a repeat.
+
+## Decisions and the price of each
+
+| Decision | Downside accepted | ADR |
+|---|---|---|
+| Modular monolith, `infrastructure/` apart from `modules/`; one module per subject, no module imports another | The `events` module will grow, and running the worker apart from the API needs a split | [0001](docs/decisions/0001-modular-monolith-infrastructure-and-modules.md), [0012](docs/decisions/0012-one-module-per-business-subject.md) |
+| Standalone MongoDB, no replica set | No transactions and no failover. One node is a single point of failure | [0003](docs/decisions/0003-mongodb-standalone-without-replica-set.md) |
+| `202` only after a durable write | Each accept waits for the journal. When MongoDB is down the sender gets `503` | [0004](docs/decisions/0004-acknowledge-events-after-durable-write.md) |
+| Refuse invalid input, never change it | A sender with a small mistake gets `400` and must fix it | [0007](docs/decisions/0007-refuse-input-instead-of-changing-it.md) |
+| Clinical data out of logs and errors | Harder debugging: a log has the event id and the error name only | [0008](docs/decisions/0008-keep-clinical-data-out-of-logs-and-errors.md) |
+| Identity from the content | Two genuine identical events become one | [0010](docs/decisions/0010-identify-an-event-by-its-content.md) |
+| Tests with mocks, and a real MongoDB where a mock proves nothing (duplicates, ordering, recovery) | The e2e tests need Docker and are slower | [0009](docs/decisions/0009-test-with-mocks.md), [0011](docs/decisions/0011-test-duplicates-against-a-real-mongodb.md) |
+| The queue is the `events` collection, the worker runs in the app | Workers poll MongoDB, and queue and storage share one database | [0013](docs/decisions/0013-queue-in-mongodb-worker-in-the-app.md) |
+| One event at a time per patient, in `ts` order, with a 2 s window | At most 12 events per minute per patient, every event waits at least 2 s, a late event is flagged but not corrected | [0014](docs/decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
+| Fixed 30 s lease, fencing by token, at-least-once call | A patient waits up to 30 s after a hard kill, clocks of the machines must agree within a few seconds, a call may repeat | [0015](docs/decisions/0015-call-at-least-once-record-the-outcome-once.md) |
+| Retry, then hold the patient of a failed event instead of skipping it | One failed event stops its patient until a person acts | [0016](docs/decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md) |
+
+The other ADRs (Node.js 24, liveness apart from readiness, version in the URL) are listed in [docs/decisions/](docs/decisions/README.md).
+
+## Problems seen and not solved
+
+| Problem | Consequence | Way out |
+|---|---|---|
+| Ceiling of 12 events per minute per patient (5 s per call, one at a time) | A patient that sends more builds a delay. More instances do not help | Group the events of a patient in one call, if the external system allows it |
+| Very late events are flagged `outOfOrder` but not corrected | The external system already applied the newer events without them | Define with the owners of the clinical rules what a correction means |
+| The external call can repeat (crash after the call, before recording) | A real system sees the same event twice | It must deduplicate by the event `id`, which every call carries |
+| Two genuine identical events (same patient, type, `ts` and `data`) become one | A real second reading is counted as a repeat. It shows in `duplicates` | Ask senders for an event id of their own |
+| Wrong sender clocks | Order follows `ts`, so a wrong clock gives a wrong order, and a `ts` far in the past is flagged late | Order by arrival when `ts` is not trusted, which changes the rules |
+| An event that failed for good needs a person | The patient stays stopped until `POST /v1/events/:id/retry`. After an outage of more than 20 minutes, each blocked patient needs one call | A retry of all failed events, and an alert on `failed` |
+| MongoDB is one node | A failure stops accepting events. Sent events get `503` and must be resent | A replica set |
+| Retention and growth: 1,000 per minute is `1000 * 60 * 24 = 1.44` million events per day | The collection and its indexes grow without limit | Archive or delete processed events, then sharding by patient |
+| `data` nested about 250 levels deep gets `503` instead of `400` | The sender retries forever. 150 levels are accepted | Limit the depth and answer `400` |
+| `GET /v1/events/stats` and `POST /v1/events/:id/retry` have no authentication | Anyone who can reach the service can read counts and requeue a failed event | Authentication, which the assignment leaves out of scope |
+| The statistics count of pending events takes about 100 ms per 160,000 | Near a million pending events it passes the 1 s limit of the database operations | Keep a counter |
+| The 20-minute retry schedule with the default waits was not run, and out-of-memory kills and a host reboot were not tested | The schedule is covered by unit tests of the waits and by an e2e test with short waits | Run them on a longer test |
+
+## With more time
+
+- A broker partitioned by `patientId`, if the volume grows far beyond what polling MongoDB serves, to move order to the broker.
+- Grouping a patient's events in one call, to raise the ceiling per patient.
+- A MongoDB replica set, for failover and transactions.
+- Retention of processed events, then sharding.
+- Metrics and alerts: the age of the oldest pending event, `failed` count, attempts per event.
+- Authentication on the operations routes.
+- Continuous integration: lint, type check, unit and e2e tests on every change.
+
+## Reference
+
+### API
+
+| Route | Purpose |
+|---|---|
+| `POST /events`, `POST /v1/events` | Accept one event |
+| `GET /v1/livez` | `200` while the process runs, checks no dependency |
+| `GET /v1/healthz` | `200` when MongoDB answers, `503` otherwise. Used by the Compose health check |
+| `GET /v1/events/stats` | `{"pending":12,"processing":3,"failed":1,"oldestPendingAgeSeconds":4}`. `processed` is not counted |
+| `POST /v1/events/:id/retry` | `failed` back to `pending`: `202` with the id, `404` if unknown, `409` if not `failed` |
+
+### Events
+
+Event fields, all required, any other field is refused:
 
 | Field | Rule |
 |---|---|
-| `patientId` | Non-empty string |
-| `type` | Non-empty string |
-| `data` | JSON object, stored as sent, including keys that contain `$` or `.`, except that keys named `__proto__` or `constructor` are removed by NestJS. `{}` is valid; an array or `null` is not |
-| `ts` | RFC 3339 date and time with a time zone, e.g. `2026-12-12T10:00:00Z` or `2026-12-12T07:00:00-03:00`. Dates that do not exist, such as 30 February, are refused. MongoDB keeps milliseconds, so finer precision is truncated |
+| `patientId`, `type` | Non-empty string |
+| `data` | JSON object (`{}` is valid; an array or `null` is not), stored as sent, except that NestJS removes the keys `__proto__` and `constructor` |
+| `ts` | RFC 3339 date and time with a time zone. A date that does not exist is refused. MongoDB keeps milliseconds |
 
-Any other field is refused.
-
-| Response | When |
+| Response of `POST /events` | When |
 |---|---|
-| `202` with `{"id":"..."}` | The event is stored, or was already stored. The `id` identifies the event by its content (see Duplicates) |
-| `400` | A field is missing, invalid or unknown. The body names the fields and never repeats the values sent. Malformed JSON also gets `400`, and that message may quote a fragment of the body |
-| `413` | The body is larger than 100 kB, the Express default |
-| `503` | MongoDB is stopped or does not answer. The API answers within a few seconds so the sender can retry. The event may still have been stored if the failure happened while the write was being confirmed |
-
-### Processing
-
-Every accepted event is then processed in the background. The `events` collection is also the queue, so accepting an event is one write and nothing else has to run.
-
-```text
-pending ──► processing ──► processed
- (stored)   (a worker took it)  (answer saved)
-               │
-               └─ after the last failed attempt ──► failed
-```
-
-| Field | Meaning |
-|---|---|
-| `status` | `pending` when stored, `processing` once a worker took it, `processed` when the answer is saved, `failed` when every attempt failed. A repeated send never changes it |
-| `startedAt` | When a worker took the event. After a recovery, when it was taken the last time |
-| `attempts` | Times a worker took the event, including attempts that failed and workers that died. Back to `0` by a retry |
-| `leaseExpiresAt` | Until when the worker that took the event owns it |
-| `leaseToken` | Unique code of that ownership. Only the worker that holds it can record the result |
-| `lastError` | Name of the error of the last failed attempt, never its message. Cleared by a retry |
-| `failedAt` | When the event was marked `failed` |
-| `processedAt` | When the processing finished |
-| `outcome` | What the external system answered |
-| `outOfOrder` | Saved with the outcome: `true` when a newer event (larger `ts`) of the same patient had already been processed, `false` otherwise. Events not yet processed do not have it |
-
-A worker takes an event with one atomic MongoDB update that finds it still `pending` and marks it `processing`, so two workers, even in different instances, never take the same event. The application creates its indexes at startup and waits for them before the worker starts. If one cannot be created, the application does not start.
-
-Indexes of the `events` collection, all created by the application:
-
-| Name | Keys | Used for |
-|---|---|---|
-| `one_busy_event_per_patient` | `patientId`, unique, only where `status` is `processing` or `failed` | One event at a time per patient, and a failed event holds its patient |
-| `patient_status_ts_id` | `patientId`, `status`, `ts`, `_id` | The earliest pending event of a patient, and the latest processed one |
-| `pending_by_patient_and_arrival` | `patientId`, `receivedAt`, only where `status` is `pending` | Listing the patients that have waited long enough |
-| `processing_by_lease_expiry` | `leaseExpiresAt`, only where `status` is `processing` | Finding events whose worker died, or whose retry is due |
-| `pending_by_arrival` | `receivedAt`, only where `status` is `pending` | The statistics: counting the pending events and finding the oldest |
-
-Indexes of earlier versions, `status_1_ts_1` and `one_processing_event_per_patient`, are no longer used and are not dropped by the application. To remove them from an existing database, run `db.events.dropIndex('status_1_ts_1')` and `db.events.dropIndex('one_processing_event_per_patient')`, or `docker compose down -v` to clear local data. A database that already has two events of one patient in `processing` cannot get the unique index, and the application does not start.
-
-The worker keeps up to `WORKER_CONCURRENCY` events running at once and takes the next one as soon as a slot is free, without waiting for the others. With nothing pending it waits `WORKER_POLL_INTERVAL_MS` before looking again. The external system is simulated: it waits `EXTERNAL_SYSTEM_DELAY_MS` (5 s) and answers `{"result":"ok"}`. With `EXTERNAL_SYSTEM_FAILURE_RATE` above `0` (a number from `0` to `1`), that share of the calls fails after the delay, to provoke failures. Each call carries the id of the event.
-
-With 5 s per event, 200 at once is a capacity of `200 * 60 / 5 = 2400` events per minute, against the 1000 per minute expected. The 5 s is waiting, not computing, so one Node process holds 200 of them easily. To run more, raise `WORKER_CONCURRENCY` or start more instances.
-
-Logs name the event `id` and the name and code of an error, never `patientId`, `data` or an error message.
-
-Why the queue is in MongoDB and not in a broker: a broker needs a second write per event, which can be lost or doubled if the process stops between the two, and one more service to run. The cost is that workers ask MongoDB at intervals. At this volume that is far below what MongoDB handles. With a much higher volume, a broker partitioned by `patientId` would pay off.
-
-#### Order per patient
-
-The events of one patient are processed one at a time, in the order of `ts` (ties are broken by the event `id`). Different patients run in parallel.
-
-- One at a time: the unique index above lets MongoDB refuse a second event of the same patient in `processing` or `failed` (duplicate key error 11000). A worker treats that error as "patient busy" and moves on to another patient. No lock lives in memory, so it holds across instances.
-- In order: a worker lists patients that are free and have a pending event that arrived at least `ORDERING_WINDOW_MS` ago, then takes the earliest pending event (`ts`, then `id`) of one of them. It takes the earliest even if that one has not waited the full window, as long as another event of the patient has. A later event never goes first because only it finished waiting. One search lists up to 100 patients, which are used one by one before searching again, and each take checks again in the database. Taking is therefore fast with a very large backlog: with 50,000 pending events of one patient, measured at about 400 takes per second per instance.
-- Late events: an event waits `ORDERING_WINDOW_MS` (default 2 seconds) after it is received before it can start. An event that arrives later than its predecessors by less than the window is put in order. An event that arrives after a newer one of the same patient was processed is still processed, right away, and saved with `outOfOrder: true`. The flag is computed when the event finishes and saved in the same write as the outcome, so it cannot be lost between two writes.
-
-Limits of this ordering:
-
-- Cost of 5 seconds per event and one event at a time per patient: at most 12 events per minute per patient. A sender that sends more builds a delay for that patient, and more instances do not help. Grouping the events of a patient in one call would be the way out.
-- Every event waits at least `ORDERING_WINDOW_MS` before it starts.
-- A late event is flagged but does not correct what was already processed.
-- Listing the ready patients reads one index entry per patient with pending events, not per event. With 3,000 such patients it took about 6 ms; with many more it takes proportionally longer, and an operation is cut at 1 second.
-
-#### Crashes and shutdown
-
-A worker owns an event through a lease: taking it writes `leaseExpiresAt` (now plus `LEASE_DURATION_MS`), a new `leaseToken` and one more `attempts`. The lease is fixed, not renewed, and uses the clock of each machine.
-
-| What happens | What the service does |
-|---|---|
-| A worker dies (`SIGKILL`, out of memory, power loss) | Its events stay in `processing`, so the patient stays busy and no later event of the patient goes first. When the lease expires, any worker takes the event over in one atomic update that replaces the token. Expired leases are tried before pending events. After a hard kill, the affected patients wait up to `LEASE_DURATION_MS` (30 s) |
-| A worker comes back after its lease was taken over | Its result is refused: the update matches the event only with its own token. The warning log names the event id. The event is not changed |
-| Two workers try to take over the same event | One update wins. The other gets nothing |
-| The external call fails or takes longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` (15 s, cancelled with an abort signal) | The event is retried later, see Failures and retries |
-| `SIGTERM` (deploy, `docker compose stop`) | The worker stops taking events and waits up to 10 s for the running ones to record their results, before the database connection closes. Events still running after 10 s are left to their lease. Compose gives the container 15 s (`stop_grace_period`) |
-| The process dies inside the container | `restart: unless-stopped` starts the container again. It does not restart a container stopped by hand, including `docker kill` and `docker compose stop` |
-
-What is guaranteed: the external call happens at least once, and the result is recorded once. If a worker dies after the call and before recording, the call is repeated by the next worker. Every call carries the event `id`, so a real external system can ignore the repeat. A lease is always longer than the call timeout, and the application does not start otherwise.
-
-Current limitations:
-
-- A patient whose worker died waits up to 30 s. A shorter lease makes it more likely to take an event from a worker that is only slow.
-- Data stored by an earlier version has no `status`, or no lease while `processing`, so it is never processed or recovered. To clear local data, run `docker compose down -v`.
-
-#### Failures and retries
-
-When the call to the external system fails, times out, or its answer cannot be recorded, the event stays `processing`, so its patient stays busy and the order holds. The worker saves the error name in `lastError` and sets the lease to expire when the next attempt is due, then frees its slot. The same recovery that handles dead workers takes the event again then. There is no second mechanism.
-
-The wait is `RETRY_DELAY_MS` (5 s), doubled at each attempt, up to 5 minutes: 5 s, 10 s, 20 s, 40 s, 80 s, 160 s, then 300 s. After `MAX_ATTEMPTS` (10) attempts, about 20 minutes in all, the event becomes `failed`, with `failedAt`, and an error is logged with its id. There is no random jitter, because the worker slots already limit how many retries run together.
-
-A `failed` event holds its patient: the unique index covers `failed` as well, so the later events of that patient stay `pending` until someone acts. This is on purpose. The result for a patient depends on the sequence, and skipping an event would leave a wrong state without anyone noticing, while a stopped patient is visible. Other patients are not affected.
-
-Two routes are for the people who run the service. They exist only under `/v1`.
-
-`GET /v1/events/stats` counts the events and gives the age of the oldest pending one, in seconds (`null` when none is pending). If that age only grows, the service is not keeping up. The answer has no patient data.
-
-```bash
-curl http://localhost:3000/v1/events/stats
-```
-
-```text
-{"pending":12,"processing":3,"failed":1,"oldestPendingAgeSeconds":4}
-```
-
-`processed` events are not counted, because there are more every day and counting them would take longer than the 1 s the database operations are allowed. Each count reads one small partial index. Counting `pending` takes about 100 ms per 160,000 pending events, so a backlog of more than about a million would break the route.
-
-`POST /v1/events/:id/retry` puts a `failed` event back to `pending` in one atomic update, with `attempts` back to `0` and the error cleared. The patient is free again and its earliest pending event goes first.
-
-```bash
-curl -i -X POST http://localhost:3000/v1/events/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/retry
-```
-
-| Response | When |
-|---|---|
-| `202` with `{"id":"..."}` | The event was `failed` and is `pending` again |
-| `404` | There is no event with that id |
-| `409` | The event is not `failed` |
-
-Limits:
-
-- A crash counts as an attempt, so an event that kills the process every time ends `failed` instead of killing it forever. An event taken again with more attempts than `MAX_ATTEMPTS` is marked `failed` without calling the external system.
-- An outage of the external system longer than about 20 minutes makes the current event of every patient that tried during it `failed`. A failed event holds its patient, so the later events stay `pending`. Each blocked patient needs one `retry`, and then its next events run by themselves.
-- The routes have no authentication. Anyone who can reach the service can call them.
-- If the write that schedules a retry fails, the event keeps its lease and is taken again when it expires, up to `LEASE_DURATION_MS` later.
+| `202` with `{"id":"<sha-256>"}` | Stored, or already stored |
+| `400` | A field is missing, invalid or unknown. The body names fields, never the values. Malformed JSON may quote a fragment of the body |
+| `413` | The body is over 100 kB, the Express default |
+| `503` | MongoDB does not answer. The event may still have been stored, so the sender retries |
 
 ### Duplicates
 
-Senders resend events that time out, sometimes at the same moment, and an event has no identifier of its own. The service derives one from the content: the SHA-256 of `patientId`, `type`, `ts` and `data`. It is the `id` and the `_id` of the document, so MongoDB refuses a second copy, even when the sends are simultaneous. The same event sent any number of times is one document, and every send gets `202` with the same `id`. The document counts the repeats in `duplicates` (0 for an event sent once), and `receivedAt` stays that of the first arrival.
+The identity of an event is the SHA-256 of `patientId`, `type`, `ts` and `data`. It is the `id` returned and the `_id` of the document. Two sends are the same event when they differ only in:
 
-Two sends are the same event when they differ only in:
+- the order of the keys in `data`, at any depth. The order of an array is part of the event;
+- the time zone or trailing zeros of `ts`, for example `10:00:00Z` and `07:00:00-03:00`.
 
-- the order of the keys in `data`, at any depth. The order of an array is part of the event.
-- the time zone of `ts`, for example `10:00:00Z` and `07:00:00-03:00`, or trailing zeros, such as `.1Z` and `.100Z`.
+Digits of `ts` below the millisecond count: `.1231Z` and `.1239Z` are two events. A resend with a changed `ts` is a new event.
 
-Digits of `ts` below the millisecond count, although MongoDB keeps only milliseconds: `.1231Z` and `.1239Z` are two events.
+The stored document, the indexes, the lease and the processing flow are in [backend architecture §4 and §5](docs/architecture/c4/backend/architecture.md#4-persistence-and-data).
 
-Accepted downsides:
+### Configuration
 
-- Two distinct events that are identical in everything, including `ts`, become one. The repeat shows in `duplicates`.
-- A resend with a changed `ts` is a new event. There is no way to tell.
-- Documents stored before this change have an `ObjectId` as `_id`, not this hash. To clear local data, run `docker compose down -v`.
+Read from the environment and from `.env` (`.env.example` works with the MongoDB above). All are validated at startup: a wrong one stops the application with a message that names the variable and never prints its value.
 
-## Health checks
-
-| Route | Answers | Used for |
+| Variable | Default | Purpose |
 |---|---|---|
-| `GET /v1/livez` | `200` with `{"status":"ok"}` while the process runs. It checks no dependency | Telling whether the process is alive. Restarting the API does not fix a database that is down, so it ignores MongoDB |
-| `GET /v1/healthz` | `200` when MongoDB is reachable, `503` when it is not. The body lists the MongoDB check and never includes the connection string | Telling whether the API can do its work. Docker Compose uses it as the health check of the `api` service |
+| `PORT` | `3000` | HTTP port |
+| `MONGODB_URI` | required | Connection string |
+| `WORKER_CONCURRENCY` | `200` | Events processed at once, per instance |
+| `WORKER_POLL_INTERVAL_MS` | `500` | Wait before looking again when nothing is ready |
+| `ORDERING_WINDOW_MS` | `2000` | Wait after an event is received, so a late one can be put in order |
+| `LEASE_DURATION_MS` | `30000` | How long a worker owns an event. Must be longer than the timeout below |
+| `EXTERNAL_SYSTEM_TIMEOUT_MS` | `15000` | Longest wait for the external system |
+| `RETRY_DELAY_MS` | `5000` | First wait after a failure, doubling up to 5 minutes |
+| `MAX_ATTEMPTS` | `10` | Attempts before `failed`. Crashes count |
+| `EXTERNAL_SYSTEM_DELAY_MS` | `5000` | Duration of the simulated call |
+| `EXTERNAL_SYSTEM_FAILURE_RATE` | `0` | Share of simulated calls that fail, `0` to `1` |
 
-```bash
-curl -i http://localhost:3000/v1/livez
-curl -i http://localhost:3000/v1/healthz
-```
+### Tests
 
-## Tests
+`npm test` runs 182 tests with mocks, no Docker. `npm run test:e2e` runs 31 tests against a real MongoDB (`docker compose up -d mongo` first) in a database of its own that is dropped at the end: duplicates, processing, ordering with three instances, recovery after an abandoned lease and a lost lease, and failures with retry. They read `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`). What each spec covers is in [backend architecture §7](docs/architecture/c4/backend/architecture.md#7-testing).
 
-```bash
-npm test
-```
-
-`npm test` uses mocks and needs neither Docker nor a database. It covers:
-
-| Subject | What the tests check |
-|---|---|
-| Routes | `GET /v1/livez` answers `200` even when MongoDB is down, without calling the check. `GET /v1/healthz` answers `200` and `503`. `POST /events` and `POST /v1/events` answer `202`, give a `400` for each invalid input and `503` when storing fails, and log that failure without clinical data |
-| Identity and environment | How the identity of an event is derived, and the validation of the environment |
-| External system | The simulated system: it answers after the delay and is cancelled by its signal |
-| Worker | The concurrency limit, waiting for the running events at shutdown up to a limit, taking the next event without waiting, surviving a database error or a failing event, stopping at shutdown |
-| Leases and timeout | A recovered event is tried first, a result is refused after a lost lease, the call timeout is told from other failures |
-| Failures | The wait between attempts (doubling, capped at 5 minutes), the choice between a retry and `failed`, an event taken too many times after crashes, the error name saved without its message, and the simulated failure rate |
-| Operations routes | `GET /v1/events/stats` and `POST /v1/events/:id/retry` answer `200`, `202`, `404` and `409`, only under `/v1` and without patient data |
-| Ordering | The next patient is chosen from a list used one by one, with a check at every take, moving on when a patient is busy. A take handles a busy patient. When an event counts as out of order |
-
-```bash
-docker compose up -d mongo
-npm run test:e2e
-```
-
-These tests run the application against a real MongoDB, in a database of their own that is created for the run and dropped at the end, never `ingest`. They read the address from `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`) and fail with an error if it is not reachable.
-
-| Subject | What the tests check |
-|---|---|
-| Duplicate events | 50 simultaneous sends, other notation of the same event, and events that differ |
-| Processing, with a fake external system | The indexes exist once the application is up. An event goes from `pending` to `processed` with `outcome`, `startedAt` and `processedAt`. `POST` answers fast while every slot is busy. Two instances on one database call the external system once per event |
-| Ordering, with a small `ORDERING_WINDOW_MS` | Shuffled events of one patient are processed in `ts` order. Three instances never run two events of a patient together. Different patients run together while one has a backlog. A late event is processed and flagged. A tie of `ts` is broken by the id. The earliest event goes first even when only a newer one finished waiting |
-| Recovery | An abandoned event is processed with `attempts: 2`. A valid lease is not taken. A worker that lost its lease cannot record its result. Two instances racing for an abandoned event call the system once. A later event does not pass an abandoned one. Closing the application leaves no event in `processing` |
-| Failures, with a small `RETRY_DELAY_MS` and `MAX_ATTEMPTS` | A temporary failure ends `processed` after a retry. A permanent one ends `failed` with only the error name, the next events of that patient wait and another patient goes on. `retry` puts it back and the queue of the patient runs in order. `404` and `409`. An event taken too many times after crashes is failed without a call. The unique index refuses a `processing` event next to a `failed` one |
-
-## Configuration
-
-The application reads these variables from the environment and from a `.env` file. `.env.example` has values that work against the MongoDB started above.
-
-| Variable | Required | Default | Purpose |
-|---|---|---|---|
-| `PORT` | No | `3000` | HTTP port of the API |
-| `MONGODB_URI` | Yes | none | MongoDB connection string. The application does not start without it |
-| `WORKER_CONCURRENCY` | No | `200` | Events processed at the same time, per instance |
-| `WORKER_POLL_INTERVAL_MS` | No | `500` | Wait before looking again when no event is pending |
-| `EXTERNAL_SYSTEM_DELAY_MS` | No | `5000` | Duration of the simulated call to the external system |
-| `RETRY_DELAY_MS` | No | `5000` | Wait before the second attempt of a failed event. It doubles at each attempt, up to 5 minutes |
-| `MAX_ATTEMPTS` | No | `10` | Attempts before an event is `failed`. Each time a worker takes it counts, crashes included |
-| `EXTERNAL_SYSTEM_FAILURE_RATE` | No | `0` | Share of the simulated calls that fail, from `0` to `1`, to provoke failures |
-| `ORDERING_WINDOW_MS` | No | `2000` | Time an event waits after it is received, so one that arrives late can still be put in order. `0` or more |
-| `LEASE_DURATION_MS` | No | `30000` | How long a worker owns an event it took. Must be longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` |
-| `EXTERNAL_SYSTEM_TIMEOUT_MS` | No | `15000` | Longest wait for the external system before the call is cancelled |
-
-All variables are validated at startup. A `LEASE_DURATION_MS` that is not longer than `EXTERNAL_SYSTEM_TIMEOUT_MS` is also refused, with a message naming both. A missing or invalid one stops the application with a message that names the variable and never prints its value.
-
-## Scripts
+### Scripts
 
 | Command | Purpose |
 |---|---|
-| `npm run build` | Compile to `dist/` |
-| `npm run start:dev` | Start in watch mode |
-| `npm run start:prod` | Run the compiled build |
-| `npm test` | Run the tests, without Docker |
-| `npm run test:e2e` | Run the tests that need a real MongoDB |
-| `npm run demo` | Run the demonstration above |
-| `npm run typecheck` | Check the types of `src/` and `scripts/` without building |
-| `npm run lint` | Lint `src/` and `scripts/` with oxlint. It also fails when a module imports another module, when `infrastructure/` imports a module, or when `ingestion`, `processing` or `storage` imports a sibling folder other than `storage` |
-| `npm run format` | Format `src/` and `scripts/` with Prettier |
+| `npm run build`, `npm run start:dev`, `npm run start:prod` | Compile, run in watch mode, run the build |
+| `npm test`, `npm run test:e2e` | Unit tests, tests with a real MongoDB |
+| `npm run demo` | The demonstration |
+| `npm run typecheck` | Types of `src/` and `scripts/` |
+| `npm run lint` | oxlint, which also enforces the module boundaries |
+| `npm run format` | Prettier |
