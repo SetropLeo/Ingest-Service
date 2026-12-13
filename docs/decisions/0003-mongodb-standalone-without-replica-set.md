@@ -24,10 +24,10 @@ Run MongoDB as a standalone instance. Design operations so that each one touches
 
 - Transactions are [supported on replica sets and sharded clusters](https://www.mongodb.com/docs/manual/core/transactions/), and so are [change streams](https://www.mongodb.com/docs/manual/changeStreams/). Neither is available here. A design that needs either has to revisit this decision.
 - No failover: if the instance stops, ingestion stops until it returns.
-- Write concern `majority` adds no replication on one node, only the wait for the journal. On a standalone, a majority write is acknowledged after the on-disk journal write when journaling is on ([write concern reference](https://www.mongodb.com/docs/manual/reference/write-concern/)), so durability depends on the journal.
-- Implemented as the Compose service `mongo`, with a named volume and a health check ([backend architecture §8](../architecture/c4/backend/architecture.md#8-deploy-and-environments)). Only the connection exists; no operation is designed yet.
+- Write concern `majority` adds no replication on one node, only the wait for the journal. On a standalone, a majority write is acknowledged after the on-disk journal write when journaling is on ([write concern reference](https://www.mongodb.com/docs/manual/reference/write-concern/)), so durability depends on the journal. The application sets `w: majority` and `journal: true` explicitly ([ADR 0004](0004-acknowledge-events-after-durable-write.md)).
+- Implemented as the Compose service `mongo`, with a named volume and a health check ([backend architecture §8](../architecture/c4/backend/architecture.md#8-deploy-and-environments)). Today each event is one single-document insert.
 
 ## Open Items
 
 - Review this decision when ingestion is designed. If any operation turns out to need several documents to change together, or if the queue needs change streams, switch to a replica set.
-- Write concern is not set explicitly in the application. Decide it in the ingestion design, together with whether the Compose volume and journal settings give the durability the service needs.
+- Whether the Compose volume and the MongoDB journal settings give the durability the service needs on a real host. Only a `SIGKILL` of the container was tested ([ADR 0004](0004-acknowledge-events-after-durable-write.md)), not a power loss or a host crash.

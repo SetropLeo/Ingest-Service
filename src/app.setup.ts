@@ -1,9 +1,18 @@
-import { INestApplication, VersioningType } from '@nestjs/common';
+import {
+  INestApplication,
+  ValidationPipe,
+  VersioningType,
+} from '@nestjs/common';
 
 export function configureApp(app: INestApplication) {
-  // Puts the version declared by each controller in the URL, e.g. /v1/healthz.
+  // Version in the URL, e.g. /v1/healthz. See ADR 0006.
   app.enableVersioning({ type: VersioningType.URI });
 
-  // On SIGTERM or SIGINT, runs the modules' cleanup (e.g. closing the MongoDB connection) before exiting.
+  // Rejects missing, invalid or unknown fields with 400, never echoing values. See ADRs 0007 and 0008.
+  app.useGlobalPipes(
+    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }),
+  );
+
+  // On SIGTERM or SIGINT, closes connections (e.g. MongoDB) before exiting.
   app.enableShutdownHooks();
 }
