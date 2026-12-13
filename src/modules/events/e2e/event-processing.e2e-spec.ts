@@ -1,9 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import mongoose, { Connection } from 'mongoose';
-import request from 'supertest';
 import {
   afterAll,
   afterEach,
@@ -18,12 +14,9 @@ import {
   ExternalSystem,
   ExternalSystemOutcome,
 } from '../../../infrastructure/external-system/external-system.js';
-
-// Runs against a real MongoDB, in a database of its own that is dropped at the end.
-const mongoUrl = process.env.E2E_MONGODB_URL ?? 'mongodb://127.0.0.1:27017';
+import { createHarness, E2eHarness, WAIT } from './e2e-harness.js';
 
 const WORKER_CONCURRENCY = 3;
-const WAIT = { timeout: 10_000, interval: 50 };
 
 /** Stands in for the slow system: counts the calls by event id and can be held. */
 class FakeExternalSystem extends ExternalSystem {
@@ -59,55 +52,29 @@ class FakeExternalSystem extends ExternalSystem {
 
 describe('event processing (real MongoDB)', () => {
   const externalSystem = new FakeExternalSystem();
-  const apps: INestApplication[] = [];
-  let startApp: () => Promise<INestApplication>;
-  let db: Connection;
+  let harness: E2eHarness;
+  let db: E2eHarness['db'];
 
   const send = (app: INestApplication, number: number) =>
-    request(app.getHttpServer())
-      .post('/events')
-      .send({
-        patientId: `p${number}`,
-        type: 'heart-rate',
-        data: { number },
-        ts: new Date(Date.UTC(2026, 11, 12, 10, 0, number)).toISOString(),
-      });
+    harness.send(app, {
+      patientId: `p${number}`,
+      type: 'heart-rate',
+      data: { number },
+      ts: new Date(Date.UTC(2026, 11, 12, 10, 0, number)).toISOString(),
+    });
   const count = (status: string) =>
     db.collection('events').countDocuments({ status });
 
   beforeAll(async () => {
-    const uri = `${mongoUrl}/ingest-e2e-${randomUUID()}`;
-    try {
-      db = await mongoose
-        .createConnection(uri, { serverSelectionTimeoutMS: 2000 })
-        .asPromise();
-    } catch {
-      throw new Error(
-        `MongoDB is not reachable at ${mongoUrl}. Start it with "docker compose up -d mongo" or set E2E_MONGODB_URL.`,
-      );
-    }
-
-    process.env.MONGODB_URI = uri;
-    process.env.WORKER_CONCURRENCY = String(WORKER_CONCURRENCY);
-    process.env.WORKER_POLL_INTERVAL_MS = '50';
-    process.env.ORDERING_WINDOW_MS = '0';
-    // Imported only now, because the configuration is read when the module loads.
-    const { AppModule } = await import('../../../app.module.js');
-    const { configureApp } = await import('../../../app.setup.js');
-
-    startApp = async () => {
-      const moduleRef = await Test.createTestingModule({
-        imports: [AppModule],
-      })
-        .overrideProvider(ExternalSystem)
-        .useValue(externalSystem)
-        .compile();
-      const app = moduleRef.createNestApplication();
-      configureApp(app);
-      await app.listen(0);
-      apps.push(app);
-      return app;
-    };
+    harness = await createHarness(
+      {
+        WORKER_CONCURRENCY: String(WORKER_CONCURRENCY),
+        WORKER_POLL_INTERVAL_MS: '50',
+        ORDERING_WINDOW_MS: '0',
+      },
+      [{ provider: ExternalSystem, value: externalSystem }],
+    );
+    db = harness.db;
   });
 
   beforeEach(async () => {
@@ -116,16 +83,15 @@ describe('event processing (real MongoDB)', () => {
   });
 
   afterEach(async () => {
-    await Promise.all(apps.splice(0).map((app) => app.close()));
+    await harness.closeApps();
   });
 
   afterAll(async () => {
-    await db?.dropDatabase();
-    await db?.close();
+    await harness?.close();
   });
 
   it('creates the indexes that find the next event and keep one per patient', async () => {
-    await startApp();
+    await harness.startApp();
 
     const indexes = await db.collection('events').indexes();
 
@@ -153,7 +119,7 @@ describe('event processing (real MongoDB)', () => {
   });
 
   it('takes an event from pending to processed with its outcome and times', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
 
     const response = await send(app, 1);
     await vi.waitFor(
@@ -176,7 +142,7 @@ describe('event processing (real MongoDB)', () => {
   });
 
   it('answers a send quickly while every slot is busy', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
     externalSystem.hold();
 
     await Promise.all([1, 2, 3, 4, 5].map((number) => send(app, number)));
@@ -200,7 +166,10 @@ describe('event processing (real MongoDB)', () => {
   });
 
   it('processes each event once when two instances share the database', async () => {
-    const [firstApp] = await Promise.all([startApp(), startApp()]);
+    const [firstApp] = await Promise.all([
+      harness.startApp(),
+      harness.startApp(),
+    ]);
     const numbers = Array.from({ length: 40 }, (_, index) => index);
 
     await Promise.all(numbers.map((number) => send(firstApp, number)));

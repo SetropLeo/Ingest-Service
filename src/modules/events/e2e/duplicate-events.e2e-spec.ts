@@ -1,14 +1,7 @@
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { randomUUID } from 'node:crypto';
-import mongoose, { Connection } from 'mongoose';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { configureApp } from '../../../app.setup.js';
 import { EventWorker } from '../processing/event-worker.js';
-
-// Runs against a real MongoDB, in a database of its own that is dropped at the end.
-const mongoUrl = process.env.E2E_MONGODB_URL ?? 'mongodb://127.0.0.1:27017';
+import { createHarness, E2eHarness } from './e2e-harness.js';
 
 const event = {
   patientId: 'p1',
@@ -18,48 +11,24 @@ const event = {
 };
 
 describe('duplicate events (real MongoDB)', () => {
+  let harness: E2eHarness;
   let app: INestApplication;
-  let db: Connection;
 
-  const send = (body: object) =>
-    request(app.getHttpServer()).post('/events').send(body);
-  const stored = () => db.collection('events').find().toArray();
+  const send = (body: object) => harness.send(app, body);
+  const stored = () => harness.db.collection('events').find().toArray();
 
   beforeAll(async () => {
-    const uri = `${mongoUrl}/ingest-e2e-${randomUUID()}`;
-    try {
-      db = await mongoose
-        .createConnection(uri, { serverSelectionTimeoutMS: 2000 })
-        .asPromise();
-    } catch {
-      throw new Error(
-        `MongoDB is not reachable at ${mongoUrl}. Start it with "docker compose up -d mongo" or set E2E_MONGODB_URL.`,
-      );
-    }
-
-    process.env.MONGODB_URI = uri;
-    // Imported only now, because the configuration is read when the module loads.
-    const { AppModule } = await import('../../../app.module.js');
     // The worker would change the status of the stored events under test.
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    })
-      .overrideProvider(EventWorker)
-      .useValue({})
-      .compile();
-    app = moduleRef.createNestApplication();
-    configureApp(app);
-    await app.listen(0);
+    harness = await createHarness({}, [{ provider: EventWorker, value: {} }]);
+    app = await harness.startApp();
   });
 
   beforeEach(async () => {
-    await db.collection('events').deleteMany({});
+    await harness.db.collection('events').deleteMany({});
   });
 
   afterAll(async () => {
-    await app?.close();
-    await db?.dropDatabase();
-    await db?.close();
+    await harness?.close();
   });
 
   it('stores 50 simultaneous sends once and counts the 49 repeats', async () => {

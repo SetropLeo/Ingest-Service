@@ -1,9 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import mongoose, { Connection } from 'mongoose';
-import request from 'supertest';
 import {
   afterAll,
   afterEach,
@@ -18,13 +14,10 @@ import {
   ExternalSystem,
   ExternalSystemOutcome,
 } from '../../../infrastructure/external-system/external-system.js';
-
-// Runs against a real MongoDB, in a database of its own that is dropped at the end.
-const mongoUrl = process.env.E2E_MONGODB_URL ?? 'mongodb://127.0.0.1:27017';
+import { createHarness, E2eHarness, WAIT } from './e2e-harness.js';
 
 const WORKER_CONCURRENCY = 5;
 const ORDERING_WINDOW_MS = 800;
-const WAIT = { timeout: 10_000, interval: 50 };
 
 interface Call {
   id: string;
@@ -97,9 +90,8 @@ class FakeExternalSystem extends ExternalSystem {
 
 describe('patient ordering (real MongoDB)', () => {
   const externalSystem = new FakeExternalSystem();
-  const apps: INestApplication[] = [];
-  let startApp: () => Promise<INestApplication>;
-  let db: Connection;
+  let harness: E2eHarness;
+  let db: E2eHarness['db'];
 
   const send = async (
     app: INestApplication,
@@ -107,7 +99,7 @@ describe('patient ordering (real MongoDB)', () => {
     number: number,
     sentTs = new Date(Date.UTC(2026, 11, 12, 10, 0, number)),
   ): Promise<string> => {
-    const response = await request(app.getHttpServer()).post('/events').send({
+    const response = await harness.send(app, {
       patientId,
       type: 'heart-rate',
       data: { number },
@@ -123,41 +115,20 @@ describe('patient ordering (real MongoDB)', () => {
       WAIT,
     );
   const processedOrder = () => externalSystem.calls.map((call) => call.number);
-  const stored = (id: string) => db.collection('events').findOne({ _id: id });
+  const events = () =>
+    db.collection<{ _id: string; [field: string]: any }>('events');
+  const stored = (id: string) => events().findOne({ _id: id });
 
   beforeAll(async () => {
-    const uri = `${mongoUrl}/ingest-e2e-${randomUUID()}`;
-    try {
-      db = await mongoose
-        .createConnection(uri, { serverSelectionTimeoutMS: 2000 })
-        .asPromise();
-    } catch {
-      throw new Error(
-        `MongoDB is not reachable at ${mongoUrl}. Start it with "docker compose up -d mongo" or set E2E_MONGODB_URL.`,
-      );
-    }
-
-    process.env.MONGODB_URI = uri;
-    process.env.WORKER_CONCURRENCY = String(WORKER_CONCURRENCY);
-    process.env.WORKER_POLL_INTERVAL_MS = '50';
-    process.env.ORDERING_WINDOW_MS = String(ORDERING_WINDOW_MS);
-    // Imported only now, because the configuration is read when the module loads.
-    const { AppModule } = await import('../../../app.module.js');
-    const { configureApp } = await import('../../../app.setup.js');
-
-    startApp = async () => {
-      const moduleRef = await Test.createTestingModule({
-        imports: [AppModule],
-      })
-        .overrideProvider(ExternalSystem)
-        .useValue(externalSystem)
-        .compile();
-      const app = moduleRef.createNestApplication();
-      configureApp(app);
-      await app.listen(0);
-      apps.push(app);
-      return app;
-    };
+    harness = await createHarness(
+      {
+        WORKER_CONCURRENCY: String(WORKER_CONCURRENCY),
+        WORKER_POLL_INTERVAL_MS: '50',
+        ORDERING_WINDOW_MS: String(ORDERING_WINDOW_MS),
+      },
+      [{ provider: ExternalSystem, value: externalSystem }],
+    );
+    db = harness.db;
   });
 
   beforeEach(async () => {
@@ -166,16 +137,15 @@ describe('patient ordering (real MongoDB)', () => {
   });
 
   afterEach(async () => {
-    await Promise.all(apps.splice(0).map((app) => app.close()));
+    await harness.closeApps();
   });
 
   afterAll(async () => {
-    await db?.dropDatabase();
-    await db?.close();
+    await harness?.close();
   });
 
   it('processes the shuffled events of a patient in the order of their ts', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
     const shuffled = [4, 9, 1, 7, 2, 10, 5, 3, 8, 6];
 
     for (const number of shuffled) {
@@ -190,7 +160,11 @@ describe('patient ordering (real MongoDB)', () => {
   });
 
   it('never runs two events of a patient together, with several instances', async () => {
-    const apps = await Promise.all([startApp(), startApp(), startApp()]);
+    const apps = await Promise.all([
+      harness.startApp(),
+      harness.startApp(),
+      harness.startApp(),
+    ]);
     const patients = Array.from({ length: 30 }, (_, index) => `p${index}`);
     const numbers = [1, 2, 3];
     const sends = patients.flatMap((patientId) =>
@@ -207,7 +181,7 @@ describe('patient ordering (real MongoDB)', () => {
   });
 
   it('runs different patients together, and a backlog does not hold the others', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
     externalSystem.hold();
 
     await Promise.all(
@@ -238,7 +212,7 @@ describe('patient ordering (real MongoDB)', () => {
   });
 
   it('processes and flags an event that arrives after a newer one was processed', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
     const newerId = await send(app, 'p1', 5);
     await waitForProcessed(1);
 
@@ -254,7 +228,7 @@ describe('patient ordering (real MongoDB)', () => {
   });
 
   it('breaks a tie of ts by the id', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
     const sameTs = new Date(Date.UTC(2026, 11, 12, 10, 0, 0));
     const ids = await Promise.all([
       send(app, 'p1', 1, sameTs),
@@ -272,7 +246,7 @@ describe('patient ordering (real MongoDB)', () => {
   });
 
   it('takes the earliest event even when only a newer one finished waiting', async () => {
-    const app = await startApp();
+    const app = await harness.startApp();
     const newerId = await send(app, 'p1', 5);
     await sleep(ORDERING_WINDOW_MS / 2);
     const olderId = await send(app, 'p1', 1);
