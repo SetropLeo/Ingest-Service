@@ -1,25 +1,36 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { Event } from '../schemas/event.schema.js';
+import { Event, NewEvent } from '../schemas/event.schema.js';
 
-const DUPLICATE_KEY = 11000;
+const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 @Injectable()
 export class EventsRepository {
   constructor(@InjectModel(Event.name) private readonly model: Model<Event>) {}
 
-  // Stores the event once; a repeat only counts. See ADR 0010.
-  async store(event: Omit<Event, 'duplicates'>): Promise<void> {
+  // Stores the event once; a repeat is only counted. See ADR 0010.
+  async store(event: NewEvent): Promise<void> {
     try {
       await this.model.create(event);
     } catch (error) {
-      if ((error as { code?: number }).code !== DUPLICATE_KEY) throw error;
-      // Awaited: the journaled update also proves the first insert is durable.
-      await this.model.updateOne(
-        { _id: event._id },
-        { $inc: { duplicates: 1 } },
-      );
+      const operationError = error as { code?: number };
+      const isDuplicateKeyError =
+        operationError.code === DUPLICATE_KEY_ERROR_CODE;
+
+      if (!isDuplicateKeyError) {
+        throw error;
+      }
+
+      // Must be awaited: this journaled write proves the first one is durable too.
+      await this.countDuplicate(event._id);
     }
+  }
+
+  private async countDuplicate(eventId: string): Promise<void> {
+    const storedEvent = { _id: eventId };
+    const addOneDuplicate = { $inc: { duplicates: 1 } };
+
+    await this.model.updateOne(storedEvent, addOneDuplicate);
   }
 }

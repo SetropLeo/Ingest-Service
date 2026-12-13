@@ -27,4 +27,7 @@ export class Event {
   duplicates: number;
 }
 
+// `duplicates` is left out: the schema starts it at 0.
+export type NewEvent = Omit<Event, 'duplicates'>;
+
 export const EventSchema = SchemaFactory.createForClass(Event);

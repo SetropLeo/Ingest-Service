@@ -15,7 +15,7 @@ const event: Fields = {
   ts: '2026-12-12T10:00:00Z',
 };
 
-const same = (change: Partial<Fields>) =>
+const identityWith = (change: Partial<Fields>) =>
   eventIdentity({ ...event, ...change });
 
 describe('eventIdentity', () => {
@@ -24,7 +24,7 @@ describe('eventIdentity', () => {
   });
 
   it('is the same for the same content', () => {
-    expect(same({})).toBe(eventIdentity(event));
+    expect(identityWith({})).toBe(eventIdentity(event));
   });
 
   describe('is the same when only the notation differs', () => {
@@ -39,18 +39,18 @@ describe('eventIdentity', () => {
         { ts: '2026-12-12T10:00:00.000Z' },
       ],
     ])('%s', (_name, change) => {
-      expect(same(change)).toBe(eventIdentity(event));
+      expect(identityWith(change)).toBe(eventIdentity(event));
     });
 
     it('treats .1 and .100 as the same instant', () => {
-      expect(same({ ts: '2026-12-12T10:00:00.1Z' })).toBe(
-        same({ ts: '2026-12-12T10:00:00.100Z' }),
+      expect(identityWith({ ts: '2026-12-12T10:00:00.1Z' })).toBe(
+        identityWith({ ts: '2026-12-12T10:00:00.100Z' }),
       );
     });
 
     it('treats a fraction in another zone as the same instant', () => {
-      expect(same({ ts: '2026-12-12T10:00:00.1231Z' })).toBe(
-        same({ ts: '2026-12-12T07:00:00.12310-03:00' }),
+      expect(identityWith({ ts: '2026-12-12T10:00:00.1231Z' })).toBe(
+        identityWith({ ts: '2026-12-12T07:00:00.12310-03:00' }),
       );
     });
   });
@@ -72,24 +72,24 @@ describe('eventIdentity', () => {
       ],
       ['null and an empty object', { data: { x: null } }],
     ])('%s', (_name, change) => {
-      expect(same(change)).not.toBe(eventIdentity(event));
+      expect(identityWith(change)).not.toBe(eventIdentity(event));
     });
 
     it('differs below the millisecond', () => {
-      expect(same({ ts: '2026-12-12T10:00:00.1231Z' })).not.toBe(
-        same({ ts: '2026-12-12T10:00:00.1239Z' }),
+      expect(identityWith({ ts: '2026-12-12T10:00:00.1231Z' })).not.toBe(
+        identityWith({ ts: '2026-12-12T10:00:00.1239Z' }),
       );
     });
 
     it('does not confuse where one field ends and the next begins', () => {
-      expect(same({ patientId: 'ab', type: 'c' })).not.toBe(
-        same({ patientId: 'a', type: 'bc' }),
+      expect(identityWith({ patientId: 'ab', type: 'c' })).not.toBe(
+        identityWith({ patientId: 'a', type: 'bc' }),
       );
     });
 
     it('does not confuse a key with its value', () => {
-      expect(same({ data: { a: 'b' } })).not.toBe(
-        same({ data: { 'a"b': '' } }),
+      expect(identityWith({ data: { a: 'b' } })).not.toBe(
+        identityWith({ data: { 'a"b': '' } }),
       );
     });
   });

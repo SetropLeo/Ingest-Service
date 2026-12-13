@@ -6,6 +6,7 @@ import {
 import { CreateEventDto } from '../dto/create-event.dto.js';
 import { eventIdentity } from '../identity/event-identity.js';
 import { EventsRepository } from '../repositories/events.repository.js';
+import { NewEvent } from '../schemas/event.schema.js';
 
 @Injectable()
 export class IngestService {
@@ -15,24 +16,35 @@ export class IngestService {
 
   async accept(dto: CreateEventDto): Promise<{ id: string }> {
     try {
-      const id = eventIdentity(dto);
-      await this.repository.store({
-        _id: id,
-        patientId: dto.patientId,
-        type: dto.type,
-        data: dto.data,
-        ts: new Date(dto.ts),
-        receivedAt: new Date(),
-      });
-      return { id };
+      const event = this.toNewEvent(dto);
+      await this.repository.store(event);
+
+      return { id: event._id };
     } catch (error) {
-      // Error messages can carry clinical data: log only name and code. See ADR 0008.
-      const { name, code } = error as {
-        name?: string;
-        code?: string | number;
-      };
-      this.logger.error(`Failed to store event: ${name} ${code ?? ''}`.trim());
+      this.logStorageFailure(error);
       throw new ServiceUnavailableException('Event could not be stored');
     }
+  }
+
+  private toNewEvent(dto: CreateEventDto): NewEvent {
+    return {
+      _id: eventIdentity(dto),
+      patientId: dto.patientId,
+      type: dto.type,
+      data: dto.data,
+      ts: new Date(dto.ts),
+      receivedAt: new Date(),
+    };
+  }
+
+  // Error messages can carry clinical data: log only name and code. See ADR 0008.
+  private logStorageFailure(error: unknown): void {
+    const storageError = error as { name?: string; code?: string | number };
+    const errorName = storageError.name;
+    const errorCode = storageError.code ?? 'none';
+
+    this.logger.error(
+      `Failed to store event: ${errorName} (code: ${errorCode})`,
+    );
   }
 }

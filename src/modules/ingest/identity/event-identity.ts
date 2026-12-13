@@ -1,29 +1,47 @@
 import { createHash } from 'node:crypto';
 import { CreateEventDto } from '../dto/create-event.dto.js';
 
-// Same content, same id; retries of an event are recognised by it. See ADR 0010.
+const MILLISECOND_DIGITS = 3;
+
+// Same content, same id: this is how a resent event is recognised. See ADR 0010.
 export function eventIdentity(event: CreateEventDto): string {
-  const { patientId, type, ts, data } = event;
-  const content = JSON.stringify(
-    [patientId, type, ...instant(ts), data],
-    sortKeys,
-  );
-  return createHash('sha256').update(content).digest('hex');
+  const instantInMilliseconds = Date.parse(event.ts);
+  const digitsBelowMillisecond = getDigitsBelowMillisecond(event.ts);
+
+  const identifyingContent = [
+    event.patientId,
+    event.type,
+    instantInMilliseconds,
+    digitsBelowMillisecond,
+    event.data,
+  ];
+  const canonicalContent = JSON.stringify(identifyingContent, sortObjectKeys);
+
+  return createHash('sha256').update(canonicalContent).digest('hex');
 }
 
-// The instant in milliseconds, plus the digits below the millisecond that a Date drops.
-function instant(ts: string): [number, string] {
-  const fraction = /\.(\d+)/.exec(ts)?.[1] ?? '';
-  const belowMillisecond = fraction.padEnd(3, '0').slice(3).replace(/0+$/, '');
-  return [Date.parse(ts), belowMillisecond];
+// A Date drops these digits, and without them two distinct events could look the same.
+function getDigitsBelowMillisecond(ts: string): string {
+  const fractionMatch = /\.(\d+)/.exec(ts);
+  const fractionDigits = fractionMatch?.[1] ?? '';
+  const extraDigits = fractionDigits.slice(MILLISECOND_DIGITS);
+  const trailingZeros = /0+$/;
+
+  return extraDigits.replace(trailingZeros, '');
 }
 
-// Key order does not change the meaning of an object; array order does.
-function sortKeys(_key: string, value: unknown): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+// JSON.stringify calls this for every value. Key order has no meaning; array order does.
+function sortObjectKeys(_key: string, value: unknown): unknown {
+  const isObject =
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+  if (!isObject) {
     return value;
   }
-  return Object.fromEntries(
-    Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-  );
+
+  const content = value as Record<string, unknown>;
+  const sortedKeys = Object.keys(content).sort();
+  const sortedEntries = sortedKeys.map((key) => [key, content[key]]);
+
+  return Object.fromEntries(sortedEntries);
 }
