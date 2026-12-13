@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import mongoose, { Connection } from 'mongoose';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AppModule } from '../../app.module.js';
-import { configureApp } from '../../app.setup.js';
+import { AppModule } from '../../../app.module.js';
+import { configureApp } from '../../../app.setup.js';
 
 // Runs against a real MongoDB, in a database of its own that is dropped at the end.
 const mongoUrl = process.env.E2E_MONGODB_URL ?? 'mongodb://127.0.0.1:27017';

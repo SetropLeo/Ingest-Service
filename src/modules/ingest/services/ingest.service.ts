@@ -3,9 +3,9 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { CreateEventDto } from './dto/create-event.dto.js';
-import { eventIdentity } from './event-identity.js';
-import { EventsRepository } from './events.repository.js';
+import { CreateEventDto } from '../dto/create-event.dto.js';
+import { eventIdentity } from '../identity/event-identity.js';
+import { EventsRepository } from '../repositories/events.repository.js';
 
 @Injectable()
 export class IngestService {

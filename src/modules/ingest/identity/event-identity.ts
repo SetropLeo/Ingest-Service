@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { CreateEventDto } from './dto/create-event.dto.js';
+import { CreateEventDto } from '../dto/create-event.dto.js';
 
 // Same content, same id; retries of an event are recognised by it. See ADR 0010.
 export function eventIdentity(event: CreateEventDto): string {

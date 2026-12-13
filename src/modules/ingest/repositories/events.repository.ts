@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { Event } from './schemas/event.schema.js';
+import { Event } from '../schemas/event.schema.js';
 
 const DUPLICATE_KEY = 11000;
 
