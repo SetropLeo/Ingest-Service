@@ -1,6 +1,6 @@
 # Documentation Conventions
 
-> Human-readable version of the discipline that governs `docs/01-overview.md` and `docs/architecture/`. The agent-facing version (step-by-step research, renumbering check) is in [`.claude/skills/doc-area-architecture/SKILL.md`](../../.claude/skills/doc-area-architecture/SKILL.md) — this document does not repeat the procedure, it summarizes the convention itself so anyone on the team can understand it without reading agent instructions. For the convention specific to `docs/features/` (a different structure, without `§N`), see [feature-template.md](feature-template.md).
+> Human-readable version of the discipline that governs `docs/01-overview.md` and `docs/architecture/`. The agent-facing version (step-by-step research, renumbering check) is in [`.claude/skills/doc-area-architecture/SKILL.md`](../../.claude/skills/doc-area-architecture/SKILL.md) — this document does not repeat the procedure, it summarizes the convention itself so anyone on the team can understand it without reading agent instructions. For the convention specific to `docs/features/` (a different structure, without `§N`), see [`docs-features-conventions.md`](../../.claude/skills/_shared/docs-features-conventions.md).
 
 ## 1. Language
 

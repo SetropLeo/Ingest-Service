@@ -2,13 +2,13 @@
 
 > Deep architecture of the only area of the Ingest Service. Part of [01-overview.md](../../../01-overview.md). Decisions behind it: [ADRs](../../../decisions/README.md).
 
-**State of this document.** Today the backend accepts events, stores them in MongoDB and processes them in the background with a worker inside the application, and exposes `GET /v1/livez`, `GET /v1/healthz` and two operations routes. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The `events` collection is also the queue ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). `npm test` uses mocks, no database; the duplicate, processing, ordering, recovery and failure tests that need a real database use a real MongoDB. It runs in Docker with a MongoDB container. What is not built yet is marked as planned, or sits in [§9](#9-open-items) as an open question.
+**State of this document.** The backend accepts events, stores them in MongoDB and processes them in the background with a worker inside the application, and exposes `GET /v1/livez`, `GET /v1/healthz` and two operations routes. An event is identified by its content and a repeat is stored once ([ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md)). The `events` collection is also the queue ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). `npm test` uses mocks, no database; the duplicate, processing, ordering, recovery and failure tests that need a real database use a real MongoDB. It runs in Docker with a MongoDB container. What is not solved sits in [§9](#9-open-items).
 
 ## 1. Purpose and Scope
 
 The backend accepts patient events from external systems over HTTP, processes them and stores the result in MongoDB. It is the whole service: there is no other area, no user interface and no authentication ([01-overview.md §3](../../../01-overview.md#3-roles-and-permissions)).
 
-Acceptance, storage and processing exist today ([§5](#5-communication-with-other-areas)). Order per patient is built ([ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md)); crash recovery is ([ADR 0015](../../../decisions/0015-call-at-least-once-record-the-outcome-once.md)); failed events are retried with growing waits and then hold their patient ([ADR 0016](../../../decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md)); the questions are in [§9](#9-open-items).
+Acceptance, storage and processing are described in [§5](#5-communication-with-other-areas). Events of a patient run in order ([ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md)); a crash is recovered by a lease ([ADR 0015](../../../decisions/0015-call-at-least-once-record-the-outcome-once.md)); failed events are retried with growing waits and then hold their patient ([ADR 0016](../../../decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md)); the questions are in [§9](#9-open-items).
 
 ## 2. Technology Stack
 
@@ -32,7 +32,7 @@ Other settings: `experimentalDecorators` and `emitDecoratorMetadata` are on beca
 
 Rules are in [ADR 0001](../../../decisions/0001-modular-monolith-infrastructure-and-modules.md) and [ADR 0012](../../../decisions/0012-one-module-per-business-subject.md). In short: `src/infrastructure/` is technology, one Nest module each; `src/modules/` is behaviour, one module per business subject; dependencies go only from `modules/` to `infrastructure/`; a module never imports another module; imports are explicit; only configuration is global; `AppModule` composes. oxlint `no-restricted-imports` in `.oxlintrc.json` fails `npm run lint` on a module importing another module, on `infrastructure/` importing a module, and on `ingestion/`, `processing/` or `operations/` importing a sibling folder. A dynamic `import()` is not checked.
 
-**Today:** `src/main.ts` creates the application from `AppModule`, applies `configureApp` from `src/app.setup.ts` (URI versioning and shutdown hooks, shared with the tests) and listens on `PORT` (default `3000`). `configureApp` also installs the global `ValidationPipe`. `AppModule` imports `ConfigModule` (global, with `validateEnvironment`), `HealthModule` and `EventsModule`. `src/infrastructure/` has `config/`, `database/`, `external-system/` and `logging/`; `src/modules/` has `health/` and `events/`.
+`src/main.ts` creates the application from `AppModule`, applies `configureApp` from `src/app.setup.ts` (URI versioning and shutdown hooks, shared with the tests) and listens on `PORT` (default `3000`). `configureApp` also installs the global `ValidationPipe`. `AppModule` imports `ConfigModule` (global, with `validateEnvironment`), `HealthModule` and `EventsModule`. `src/infrastructure/` has `config/`, `database/`, `external-system/` and `logging/`; `src/modules/` has `health/` and `events/`.
 
 `health` is a module because the application offers it, with its own routes. `events` is one subject: receiving and processing change the same document. It has one folder per responsibility, with `events.module.ts` at the root. Unit specs sit next to the file they test.
 
@@ -99,7 +99,7 @@ The schema sets `minimize: false` ([ADR 0007](../../../decisions/0007-refuse-inp
 | `processing_by_lease_expiry`: `leaseExpiresAt`, only where `status` is `processing` | Finds events whose worker died or whose retry is due |
 | `pending_by_arrival`: `receivedAt`, only where `status` is `pending` | Counts pending events and finds the oldest, for the statistics |
 
-The old `{ status, ts }` and `one_processing_event_per_patient` indexes are no longer defined and are not dropped by the application. `EventsRepository` creates them in `onModuleInit` and waits for them, so a failure stops the application ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)). Documents stored before the deduplication step have an ObjectId as `_id`, and those stored before `status` existed are never taken by the worker.
+`EventsRepository` creates them in `onModuleInit` and waits for them, so a failure stops the application ([ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md)).
 
 Three exceptions to "stored as sent":
 
@@ -109,7 +109,7 @@ Three exceptions to "stored as sent":
 
 A missing or empty `MONGODB_URI`, like any invalid variable, stops startup at once with a message naming the variable ([§6](#6-security)).
 
-If MongoDB is unreachable at startup, the application retries and exits with code 1 after about 34 s, measured with an unresolvable host and the 1 s limits above. Before those limits were set it took about 5 minutes (313 s). It does not listen on its port meanwhile.
+If MongoDB is unreachable at startup, the application retries and exits with code 1 after about 34 s, measured with an unresolvable host and the 1 s limits above. It does not listen on its port meanwhile.
 
 ## 5. Communication with Other Areas
 
@@ -150,7 +150,7 @@ sequenceDiagram
     DB-->>A: no match, refused, warning logged
 ```
 
-A failed call, a timeout or a result that cannot be recorded goes to `FailureHandler`. It saves the error name in `lastError` and sets `leaseExpiresAt` to the time of the next attempt, so the event stays `processing`, its patient stays busy and the same recovery takes it again when it is due. The wait starts at `RETRY_DELAY_MS`, doubles each attempt and stops at 5 minutes; after `MAX_ATTEMPTS` the event becomes `failed`. The unique index covers `failed`, so the patient's later events wait until `POST /v1/events/:id/retry` puts it back to `pending`. `GET /v1/events/stats` returns the counts of `pending`, `processing` and `failed` and the age of the oldest pending event; `processed` is not counted because the count would outgrow the 1 s limit. Fields, status codes and examples are in the [README](../../../../README.md#failures-and-retries). Reasons, evidence and limits: [ADR 0016](../../../decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md), [ADR 0015](../../../decisions/0015-call-at-least-once-record-the-outcome-once.md), [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md) and [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md): 12 events per minute per patient at most, 2 s minimum wait, and a late event is flagged `outOfOrder` but does not correct what was processed. The README describes the behaviour for a user.
+A failed call, a timeout or a result that cannot be recorded goes to `FailureHandler`. It saves the error name in `lastError` and sets `leaseExpiresAt` to the time of the next attempt, so the event stays `processing`, its patient stays busy and the same recovery takes it again when it is due. The wait starts at `RETRY_DELAY_MS`, doubles each attempt and stops at 5 minutes; after `MAX_ATTEMPTS` the event becomes `failed`. The unique index covers `failed`, so the patient's later events wait until `POST /v1/events/:id/retry` puts it back to `pending` (`202`; `404` if the event is unknown, `409` if it is not `failed`). `GET /v1/events/stats` returns the counts of `pending`, `processing` and `failed` and the age of the oldest pending event; `processed` is not counted because the count would outgrow the 1 s limit. Fields, status codes and examples are in the [README](../../../../README.md#api). Reasons, evidence and limits: [ADR 0016](../../../decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md), [ADR 0015](../../../decisions/0015-call-at-least-once-record-the-outcome-once.md), [ADR 0013](../../../decisions/0013-queue-in-mongodb-worker-in-the-app.md) and [ADR 0014](../../../decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md): 12 events per minute per patient at most, 2 s minimum wait, and a late event is flagged `outOfOrder` but does not correct what was processed. The README describes the behaviour for a user.
 
 ## 6. Security
 
@@ -199,7 +199,7 @@ Why mocks elsewhere, and what they leave unproven: [ADR 0009](../../../decisions
 
 Only local execution exists; there is no pipeline and no other environment.
 
-| Piece | How it is today |
+| Piece | How it is |
 |---|---|
 | `Dockerfile` | Two stages on `node:24-alpine`. The build stage runs `npm ci` and `npm run build`. The runtime stage runs `npm ci --omit=dev`, copies `dist/`, switches to the `node` user and starts `node dist/main.js` directly, without npm in between |
 | `docker-compose.yml`, `api` | Built from the `Dockerfile`, port `3000:3000`, `init: true` so that the container exits promptly on `SIGTERM`, `stop_grace_period: 15s` (longer than the 10 s drain) and `restart: unless-stopped`, `MONGODB_URI=mongodb://mongo:27017/ingest`. `depends_on` waits for `mongo` to be healthy. Health check through busybox `wget` on `/v1/healthz`: every 30 s after startup and every 2 s during the 30 s start period, 5 s timeout, 3 retries. Observed manually: `docker compose up --build --wait` returns when both containers are healthy; with MongoDB stopped the API container becomes `unhealthy` and is not restarted. Consequence of the interval: after startup it can take about 90 s (3 retries at 30 s) to be marked `unhealthy`, while the route itself answers `503` at once |
@@ -218,5 +218,7 @@ Nest shutdown hooks are enabled in `src/app.setup.ts`, so on `SIGTERM` the worke
 - **Failure of the `duplicates` update.** The path where that update fails and should lead to `503` is not covered by any check. See [ADR 0010](../../../decisions/0010-identify-an-event-by-its-content.md).
 - **Out-of-order events downstream.** An `outOfOrder` event does not correct what was processed. Is a flag enough, or must the external system be told to correct?
 - **Operations routes.** `GET /v1/events/stats` and `POST /v1/events/:id/retry` have no authentication. Which one protects them before a shared environment?
+- **Retention and growth.** At 1,000 events per minute the collection grows by about 1.44 million events per day, and nothing deletes processed events. Archive or delete them after a period, and shard by patient later?
+- **Untested failure modes.** The full retry schedule with the default waits (about 20 minutes), out-of-memory kills and a host reboot were not run. Are they worth a longer test?
 - **Retry of many failed events.** After an outage longer than about 20 minutes each blocked patient needs one `retry` of its failed event. Is a retry of all failed events needed?
 - **Size of the statistics.** The count of pending events takes about 100 ms per 160,000 and would pass the 1 s limit near a million. Keep a counter, or accept the limit?
