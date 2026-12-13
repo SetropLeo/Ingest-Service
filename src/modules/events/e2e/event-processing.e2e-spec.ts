@@ -123,6 +123,13 @@ describe('event processing (real MongoDB)', () => {
         partialFilterExpression: { status: 'processing' },
       }),
     );
+    expect(indexes).toContainEqual(
+      expect.objectContaining({
+        name: 'pending_by_arrival',
+        key: { receivedAt: 1 },
+        partialFilterExpression: { status: 'pending' },
+      }),
+    );
   });
 
   it('takes an event from pending to processed with its outcome and times', async () => {
