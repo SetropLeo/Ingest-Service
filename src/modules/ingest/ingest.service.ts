@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { CreateEventDto } from './dto/create-event.dto.js';
+import { eventIdentity } from './event-identity.js';
 import { EventsRepository } from './events.repository.js';
 
 @Injectable()
@@ -14,7 +15,9 @@ export class IngestService {
 
   async accept(dto: CreateEventDto): Promise<{ id: string }> {
     try {
-      const id = await this.repository.create({
+      const id = eventIdentity(dto);
+      await this.repository.store({
+        _id: id,
         patientId: dto.patientId,
         type: dto.type,
         data: dto.data,
