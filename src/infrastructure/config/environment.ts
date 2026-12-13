@@ -57,6 +57,12 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1)
   EXTERNAL_SYSTEM_TIMEOUT_MS: number = 15000;
+
+  /** Wait before the second attempt of a failed event. It doubles at each attempt, up to 5 minutes. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  RETRY_DELAY_MS: number = 5000;
 }
 
 /**

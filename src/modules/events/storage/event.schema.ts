@@ -49,6 +49,10 @@ export class Event {
   @Prop()
   leaseToken?: string;
 
+  /** Name of the error of the last failed attempt. Never its message, which can carry clinical data. */
+  @Prop()
+  lastError?: string;
+
   /** When the processing finished. */
   @Prop()
   processedAt?: Date;

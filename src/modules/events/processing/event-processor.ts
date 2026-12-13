@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { describeError } from '../../../infrastructure/logging/describe-error.js';
 import { EventResults } from '../storage/event-results.js';
 import { Event, TakenEvent } from '../storage/event.schema.js';
+import { FailureHandler } from './failure-handler.js';
 import { isOutOfOrder } from './out-of-order.js';
 
 @Injectable()
@@ -14,6 +14,7 @@ export class EventProcessor {
   constructor(
     private readonly externalSystem: ExternalSystem,
     private readonly results: EventResults,
+    private readonly failureHandler: FailureHandler,
     config: ConfigService,
   ) {
     this.timeoutInMilliseconds = config.getOrThrow<number>(
@@ -24,9 +25,9 @@ export class EventProcessor {
   /**
    * Sends one taken event to the external system and records the answer. The
    * call is cancelled after `EXTERNAL_SYSTEM_TIMEOUT_MS`. It never rejects, so
-   * one failing event cannot affect the others. A failure is logged and leaves
-   * the event in `processing`, to be taken again when its lease expires. An
-   * answer is refused, with a warning, when the lease was lost in the meantime.
+   * one failing event cannot affect the others. A failure goes to the failure
+   * handler, which schedules the next attempt. An answer is refused, with a
+   * warning, when the lease was lost in the meantime.
    *
    * @param event - Event already marked as `processing`, with its lease.
    */
@@ -34,33 +35,38 @@ export class EventProcessor {
     const timeout = AbortSignal.timeout(this.timeoutInMilliseconds);
 
     try {
-      const outcome = await this.externalSystem.process(
-        {
-          id: event._id,
-          patientId: event.patientId,
-          type: event.type,
-          data: event.data,
-          ts: event.ts,
-        },
-        timeout,
-      );
-      const outOfOrder = await this.findOutOfOrder(event);
-      const wasRecorded = await this.results.complete(
-        event._id,
-        event.leaseToken,
-        outcome,
-        outOfOrder,
-      );
-
-      if (!wasRecorded) {
-        this.logger.warn(
-          `Result of event ${event._id} not recorded: its lease was lost`,
-        );
-      }
+      await this.callAndRecord(event, timeout);
     } catch (error) {
       const failure = this.nameTheFailure(error, timeout);
-      this.logger.error(
-        `Failed to process event ${event._id}: ${describeError(failure)}`,
+      await this.failureHandler.handle(event, failure);
+    }
+  }
+
+  private async callAndRecord(
+    event: TakenEvent,
+    timeout: AbortSignal,
+  ): Promise<void> {
+    const outcome = await this.externalSystem.process(
+      {
+        id: event._id,
+        patientId: event.patientId,
+        type: event.type,
+        data: event.data,
+        ts: event.ts,
+      },
+      timeout,
+    );
+    const outOfOrder = await this.findOutOfOrder(event);
+    const wasRecorded = await this.results.complete(
+      event._id,
+      event.leaseToken,
+      outcome,
+      outOfOrder,
+    );
+
+    if (!wasRecorded) {
+      this.logger.warn(
+        `Result of event ${event._id} not recorded: its lease was lost`,
       );
     }
   }

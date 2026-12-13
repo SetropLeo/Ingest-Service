@@ -15,6 +15,7 @@ describe('validateEnvironment', () => {
       ORDERING_WINDOW_MS: 2000,
       LEASE_DURATION_MS: 30000,
       EXTERNAL_SYSTEM_TIMEOUT_MS: 15000,
+      RETRY_DELAY_MS: 5000,
     });
   });
 
@@ -50,6 +51,7 @@ describe('validateEnvironment', () => {
     ['ORDERING_WINDOW_MS', '1.5'],
     ['LEASE_DURATION_MS', '0'],
     ['EXTERNAL_SYSTEM_TIMEOUT_MS', '0'],
+    ['RETRY_DELAY_MS', '0'],
   ])('refuses %s set to %s', (name, value) => {
     const config = { ...validConfig, [name]: value };
 
