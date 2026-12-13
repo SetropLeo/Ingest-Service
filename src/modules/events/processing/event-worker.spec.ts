@@ -2,9 +2,10 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { EventQueue } from '../storage/event-queue.js';
 import { Event } from '../storage/event.schema.js';
+import { EventQueue } from '../storage/event-queue.js';
 import { EventProcessor } from './event-processor.js';
+import { EventSelector } from './event-selector.js';
 import { EventWorker } from './event-worker.js';
 
 const POLL_INTERVAL = 500;
@@ -23,7 +24,8 @@ function eventNumber(number: number): Event {
 }
 
 describe('EventWorker', () => {
-  const queue = { takeNext: vi.fn(), complete: vi.fn() };
+  const selector = { takeNext: vi.fn() };
+  const queue = { complete: vi.fn() };
   const externalSystem = { process: vi.fn() };
   const logError = vi.spyOn(Logger.prototype, 'error');
   let finishCall: Array<() => void>;
@@ -43,7 +45,7 @@ describe('EventWorker', () => {
     );
 
     return new EventWorker(
-      queue as unknown as EventQueue,
+      selector as unknown as EventSelector,
       processor,
       config as unknown as ConfigService,
     );
@@ -52,7 +54,7 @@ describe('EventWorker', () => {
   /** The queue always has another event. */
   function fillQueue(): void {
     let taken = 0;
-    queue.takeNext.mockImplementation(async () => eventNumber(++taken));
+    selector.takeNext.mockImplementation(async () => eventNumber(++taken));
   }
 
   /** Lets the loop run until it has to wait for a timer or a call. */
@@ -87,7 +89,7 @@ describe('EventWorker', () => {
     await settle();
 
     expect(externalSystem.process).toHaveBeenCalledTimes(3);
-    expect(queue.takeNext).toHaveBeenCalledTimes(3);
+    expect(selector.takeNext).toHaveBeenCalledTimes(3);
 
     finishCall[0]();
     await settle();
@@ -106,15 +108,15 @@ describe('EventWorker', () => {
   });
 
   it('waits the poll interval when no event is pending', async () => {
-    queue.takeNext.mockResolvedValue(null);
+    selector.takeNext.mockResolvedValue(null);
     worker = createWorker(2);
 
     worker.onApplicationBootstrap();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL - 1);
-    expect(queue.takeNext).toHaveBeenCalledTimes(1);
+    expect(selector.takeNext).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(queue.takeNext).toHaveBeenCalledTimes(2);
+    expect(selector.takeNext).toHaveBeenCalledTimes(2);
   });
 
   it('keeps going after a database error, logging only its name and code', async () => {
@@ -124,7 +126,7 @@ describe('EventWorker', () => {
         name: 'MongoNetworkError',
       },
     );
-    queue.takeNext
+    selector.takeNext
       .mockRejectedValueOnce(databaseError)
       .mockResolvedValueOnce(eventNumber(1))
       .mockResolvedValue(null);
@@ -156,7 +158,7 @@ describe('EventWorker', () => {
   });
 
   it('stops taking events at shutdown while it waits for new ones', async () => {
-    queue.takeNext.mockResolvedValue(null);
+    selector.takeNext.mockResolvedValue(null);
     worker = createWorker(2);
 
     worker.onApplicationBootstrap();
@@ -164,12 +166,12 @@ describe('EventWorker', () => {
     worker.onModuleDestroy();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
 
-    expect(queue.takeNext).toHaveBeenCalledTimes(1);
+    expect(selector.takeNext).toHaveBeenCalledTimes(1);
   });
 
   it('does not log a take that fails because of the shutdown', async () => {
     let failTake: (error: Error) => void = () => undefined;
-    queue.takeNext.mockImplementation(
+    selector.takeNext.mockImplementation(
       () => new Promise((_resolve, reject) => (failTake = reject)),
     );
     worker = createWorker(2);
@@ -193,6 +195,6 @@ describe('EventWorker', () => {
     finishCall[0]();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 5);
 
-    expect(queue.takeNext).toHaveBeenCalledTimes(1);
+    expect(selector.takeNext).toHaveBeenCalledTimes(1);
   });
 });

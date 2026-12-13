@@ -7,6 +7,7 @@ import { EventQueue } from './storage/event-queue.js';
 import { EventsRepository } from './storage/events.repository.js';
 import { IngestService } from './ingestion/ingest.service.js';
 import { EventProcessor } from './processing/event-processor.js';
+import { EventSelector } from './processing/event-selector.js';
 import { EventWorker } from './processing/event-worker.js';
 import { Event, EventSchema } from './storage/event.schema.js';
 
@@ -22,6 +23,7 @@ import { Event, EventSchema } from './storage/event.schema.js';
     EventsRepository,
     EventQueue,
     EventProcessor,
+    EventSelector,
     EventWorker,
   ],
 })
