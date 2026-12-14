@@ -1,8 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventResults } from '../storage/event-results.js';
-import { TakenEvent } from '../storage/event.schema.js';
+import { EventResults } from '../repositories/event-results.js';
+import { TakenEvent } from '../schemas/event.schema.js';
 import { FailureHandler } from './failure-handler.js';
 
 const NOW = new Date('2026-12-12T10:00:00Z');

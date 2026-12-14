@@ -45,11 +45,9 @@ Each flow is a chain of existing agents and skills. Never reimplement the orches
 2. `backend-developer` with category `docs`: creates the branch from `origin/master` over the files already written, commits them and opens the pull request against `master`. It does not rewrite the content of the documents.
 
 ### Flow B: new user story (capability that does not exist yet)
-1. `docs-features-scaffold-journey`: creates the journey in `docs/features/` if it does not exist yet, and the folder with its catalog when it is missing.
-2. `general-writing-user-story`: writes the feature files (README, user story, rules, permissions, flow text).
-3. `docs-features-diagramming`: adds the Mermaid diagrams.
+1. `general-writing-user-story`: writes `docs/features/<feature>.md` and adds it to the catalog in [`docs/features/README.md`](docs/features/README.md).
 
-Follow [`docs-features-conventions.md`](.claude/skills/_shared/docs-features-conventions.md). Changes to `docs/features/` are never edited by hand outside these skills.
+The format of a feature file is in [`docs/standards/documentation.md`](docs/standards/documentation.md#4-feature-file).
 
 ### Flow C: code change, from a natural-language request
 1. `general-triaging-new-requests`: classifies the request (category and context in the documentation) and asks the user whether to implement it now or follow the manual process.

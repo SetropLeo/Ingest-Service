@@ -12,7 +12,7 @@ This skill is run by the documentation agent (`docs-architect`), over `docs/road
 ## 2. Survey what exists
 
 1. Read `docs/roadmap/priorities.md` in full, if it exists (it is created with the first idea). The table shows what has already been triaged (`Status` other than `Idea`) and what is still pending.
-2. List every `.md` in `docs/roadmap/` (except `README.md` and `priorities.md`) and read in full each one whose `Status` in the table is `Idea` or `Under analysis` — those are the candidates of this round. An idea already `Documented`, `Issue open` or beyond does not need to be reread, unless the user asks for an explicit reanalysis.
+2. List every `.md` in `docs/roadmap/` (except `priorities.md`) and read in full each one whose `Status` in the table is `Idea` or `Under analysis` — those are the candidates of this round. An idea already `Documented`, `Issue open` or beyond does not need to be reread, unless the user asks for an explicit reanalysis.
 3. A `.md` file present in the folder but absent from the table is a new idea that has no row yet — treat it as an implicit `Status = Idea`.
 
 ## 3. Decide relative priority
@@ -22,7 +22,7 @@ No fixed formula — grounded judgment, never arbitrary. For each pending idea, 
 - **Leverage**: how much it reuses capability or data that already exists (grep the code and the documentation) vs. how much it requires a new concept.
 - **Dependency between ideas**: if idea B only makes sense after A (e.g. it depends on the same data or route that A introduces), A comes before B.
 - **Open product risk or decision**: an idea with an unresolved product question tends to come after ideas without that dependency, unless the user signals explicit urgency.
-- **Consistency with the product's purpose** (`docs/01-overview.md`): prioritize what supports the central objective over what is lateral to it.
+- **Consistency with the product's purpose** (`docs/README.md`): prioritize what supports the central objective over what is lateral to it.
 
 If the order between two ideas is genuinely ambiguous (neither leverage nor dependency settles it), ask the user via `AskUserQuestion` instead of deciding alone — roadmap prioritization is a product decision, not only a technical one.
 
@@ -49,7 +49,7 @@ For an idea routed to the complete user-story flow, prepare no issue content —
 
 ## 6. Update `docs/roadmap/priorities.md`
 
-Create the file if it does not exist yet, with the columns `Idea | Order | Status | Summary | Issue` (see [`docs/roadmap/README.md`](../../../docs/roadmap/README.md#2-how-to-add-an-idea)). For each idea triaged in this round: fill in `Order` (position relative to the ideas that already have one — you may reorder existing ideas if the new analysis changes their relative priority, stating in your final report what changed and why), `Status = Documented`, and a one-line `Summary`. An idea routed to the complete user-story flow gets `Status = Documented` with a note "→ complete user story (suggested journey/feature)" in the `Issue` cell, since it will not get an issue link through this flow.
+Create the file if it does not exist yet, with the columns `Idea | Order | Status | Summary | Issue`. For each idea triaged in this round: fill in `Order` (position relative to the ideas that already have one — you may reorder existing ideas if the new analysis changes their relative priority, stating in your final report what changed and why), `Status = Documented`, and a one-line `Summary`. An idea routed to the complete user-story flow gets `Status = Documented` with a note "→ complete user story (suggested feature)" in the `Issue` cell, since it will not get an issue link through this flow.
 
 ## 7. Return the plan — do not carry out the rest
 
@@ -57,5 +57,5 @@ At the end, return to whoever invoked you (never open the issue or start the imp
 
 1. The updated priority table (or an objective summary of it).
 2. Per idea ready to become an issue: the content of §5, ready for someone to open the issue by hand.
-3. Per idea routed to the complete user-story flow: say so explicitly, with the suggested journey/feature.
-4. A reminder: implementation only starts after the issue is open (or, for a complete user story, after the feature documentation pull request) — see [`docs/roadmap/README.md §3`](../../../docs/roadmap/README.md#3-flow-until-it-becomes-real-work).
+3. Per idea routed to the complete user-story flow: say so explicitly, with the suggested feature name.
+4. A reminder: implementation only starts after the issue is open (or, for a complete user story, after the feature documentation pull request).

@@ -75,5 +75,5 @@ Only if explicitly requested (`--fix`/`--pr`, or the user confirming after seein
 
 - Every Step 7 finding must have been confirmed by a real `Read`/`Grep`/`Glob` — by you or by a fork you launched, never extrapolated.
 - Never edit a file outside the scope of this audit (`.claude/agents/`, `.claude/skills/`, and the `docs/` they reference) even if a finding seems to suggest a larger change — flag it as a gap for the user to decide; do not expand the scope on your own.
-- `docs/features/**` follows its own convention (see `_shared/docs-features-conventions.md`) and is not the main target of this audit — if an agent/skill of the user-story flow cites something stale about `docs/features/`, it is a valid finding (e.g. a file removed by the convention), but do not go through the content of an individual feature itself, only the convention the agents/skills declare they follow.
+- `docs/features/**` follows [`docs/standards/documentation.md §4`](../../../docs/standards/documentation.md#4-feature-file) and is not the main target of this audit: a stale statement of a skill about that format is a valid finding, but do not review the content of the features.
 - Never force-push or skip review on the Step 8 PR — it is a normal PR like any other in this project.

@@ -13,3 +13,4 @@ docker-compose.yml
 .dockerignore
 docker-compose.demo.yml
 scripts
+test

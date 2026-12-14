@@ -1,11 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  describeError,
-  getErrorName,
-} from '../../../infrastructure/logging/describe-error.js';
-import { EventResults } from '../storage/event-results.js';
-import { TakenEvent } from '../storage/event.schema.js';
+import { describeError, getErrorName } from '../../../common/describe-error.js';
+import { EventResults } from '../repositories/event-results.js';
+import { TakenEvent } from '../schemas/event.schema.js';
 import { retryDelayInMilliseconds } from './retry-delay.js';
 
 /** Decides what happens to an event whose attempt failed: another attempt, or `failed`. */

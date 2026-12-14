@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
-import { EventResults } from '../storage/event-results.js';
-import { Event, TakenEvent } from '../storage/event.schema.js';
+import { ExternalSystem } from '../../../integrations/external-system/external-system.js';
+import { EventResults } from '../repositories/event-results.js';
+import { Event, TakenEvent } from '../schemas/event.schema.js';
 import { FailureHandler } from './failure-handler.js';
 import { isOutOfOrder } from './out-of-order.js';
 

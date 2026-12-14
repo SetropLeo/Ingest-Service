@@ -1,13 +1,13 @@
 ---
 name: doc-area-architecture
-description: Process for creating a new architecture document for an area or updating an existing one in docs/, following the documentation conventions already established (numbered sections, §N cross-references, tracking of "Open Items", honest trade-offs, claims grounded in research). Use whenever you are going to write or substantially review docs/01-overview.md or any `docs/architecture/c4/<area>/architecture.md` — the deep architecture per area.
+description: Process for creating a new architecture document for an area or updating an existing one in docs/, following the documentation conventions already established (numbered sections, §N cross-references, tracking of "Open Items", honest trade-offs, claims grounded in research). Use whenever you are going to write or substantially review any `docs/architecture/c4/<area>/architecture.md` — the deep architecture per area.
 ---
 
 # Writing or updating an area document
 
 ## 1. Load the context first
 
-Read `docs/01-overview.md` in full. If the document you are about to edit already exists, read it in full too. If your change may affect another area (well-designed areas usually reference each other), also read the related `docs/architecture/c4/<area>/architecture.md` files. Never write from memory of a previous conversation; the files on disk are the truth.
+Read `docs/README.md` and `docs/standards/documentation.md`. If the document you are about to edit already exists, read it in full too. If your change may affect another area (well-designed areas usually reference each other), also read the related `docs/architecture/c4/<area>/architecture.md` files. Never write from memory of a previous conversation; the files on disk are the truth.
 
 ## 2. Research before asserting
 
@@ -21,8 +21,8 @@ If you cannot verify something and it matters, write it under "Open Items" as an
 
 ## 3. Structure
 
-- New area document: open with `# Area: <Name>`, then a blockquote linking back to `../../../01-overview.md` (three levels above `docs/architecture/c4/<area>/`) and to any area document it is strongly coupled with.
-- Number every `##` section sequentially, starting from 1. The "Open Items" section is always the last section of *business/decision* content in the document. Accepted exception: a document that absorbed an old C3 component summary may have an extra section `## N+1. Component Summary (C4 Level 3)` after "Open Items". When adding new decision/architecture content, insert it **before** "Open Items" (renumbering "Open Items" and any component section below it); never insert after "Component Summary" — it must remain the last section of the file.
+- New area document: open with `# Area: <Name>`, then a blockquote linking to the index, `../../../README.md`, and to any area document it is strongly coupled with.
+- Number every `##` section sequentially, starting from 1. "Open Items" is always the last section: add new content before it and renumber it.
 - Use `§N` when referring to a section, either within the same file or as `[file.md §N](file.md#n-slug)` for another file. The slug is the heading text, in lowercase, spaces→hyphens, with accented/special characters handled the way GitHub-flavored markdown handles anchors.
 - Prefer a table over running text whenever comparing more than two options on more than one dimension, or mapping responsibilities between layers/tools.
 
@@ -45,4 +45,4 @@ Skipping this step is the most common way this kind of documentation breaks. Do 
 
 ## 6. Keep the index up to date
 
-If you created a new area document, or fully resolved the "Open Items" list of an area so that it is ready for the next phase, update the index in `docs/01-overview.md` (the "Next Documents" section) to reflect that.
+If you created a new area document, add it to the table in `docs/README.md`.

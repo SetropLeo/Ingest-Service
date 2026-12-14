@@ -9,11 +9,9 @@ description: Process for creating or updating a code best-practice guide per are
 
 A practice guide (`docs/architecture/c4/<area>/practice/`) answers "how do I write this code today" — naming convention, folder structure detail, error-handling pattern, concrete library usage. It is **not** where architecture decisions live — those belong to the sibling `architecture.md` in the parent folder (`docs/architecture/c4/<area>/architecture.md`), owned by the skill `doc-area-architecture`. Every practice guide README states explicitly: if the guide ever contradicts the `architecture.md`, the `architecture.md` wins and the guide is corrected, never the other way around. Keep this invariant true.
 
-**A deliberate exception, if the project adopts the same pattern as this template:** the last file of each guide (`<NN>-lessons-learned.md`) is neither research nor owned by this skill — it is the tactical log of implementation bugs already committed and fixed, written directly by whoever implements, without going through you. Do not rewrite the content of that file when reviewing a guide; treat it only as any other file of the guide for route-map/numbering purposes. If an entry recorded there reveals a convention that deserves to become real practice content (not just the one-off bug record), promoting it to one of the earlier numbered files is your job.
-
 ## 1. Load the context first
 
-Read the corresponding `docs/architecture/c4/<area>/architecture.md` in full (in the parent folder of the guide you are going to edit) — the guide exists to detail what that document has already decided, not to re-decide it. Read the guide's own `README.md`, and look at 2-3 files already in the same guide to pick up the tone and structure before adding anything. If a sibling guide already exists for another area (e.g. you are starting the guide of a new area and the guide of another area already exists), read that one as well — content that is reusable and framework-agnostic (principles, naming convention, a pattern that is not specific to a stack) should be **reused and adapted**, not re-researched from scratch. Say explicitly, in the new guide, what was reused vs. newly researched.
+Read the corresponding `docs/architecture/c4/<area>/architecture.md` in full (in the parent folder of the guide you are going to edit) — the guide exists to detail what that document has already decided, not to re-decide it. Read the guide, `practice/README.md`, to pick up its tone and structure before adding anything. If a sibling guide already exists for another area (e.g. you are starting the guide of a new area and the guide of another area already exists), read that one as well — content that is reusable and framework-agnostic (principles, naming convention, a pattern that is not specific to a stack) should be **reused and adapted**, not re-researched from scratch. Say explicitly, in the new guide, what was reused vs. newly researched.
 
 ## 2. Two research modes — use the right one, and be honest about which
 
@@ -30,9 +28,10 @@ Read the corresponding `docs/architecture/c4/<area>/architecture.md` in full (in
 
 ## 3. Structure
 
-- `README.md` per guide: what the guide is and is not (vs. the area document), where the content came from (mode A, mode B, or both — say which files/sections came from where), a route-map table ("I want to do X → read Y"), a numbered list of files, and the rule "the area document wins on conflict".
-- Numbered files (`01-...md`, `02-...md`, ...) grouped by topic, not by source — a file is organized around what a developer needs to do, not around which research pass produced which paragraph.
-- The `## N.` / `§N` numbering discipline inside each guide file is not required the way `doc-area-architecture` requires it for area documents — cross-reference by file name and heading text (`[04-error-and-api-contract.md](04-error-and-api-contract.md)`). Still, reference specific `§N` sections *of an area document* precisely when citing one, since those do carry that contract.
+- One file per area, `practice/README.md`, holding only what the area document does not say, with the rule "the area document wins on conflict".
+- It opens with where new code goes, then groups content by what a developer needs to do, not by where the content came from.
+- Say where content mined from a source or a reference codebase came from.
+- Cite `§N` sections of the area document precisely.
 
 ## 4. Writing style
 
@@ -40,6 +39,5 @@ The same bar as `doc-area-architecture`: recommendation + one line on the why + 
 
 ## 5. Before finishing
 
-1. Update the route-map and the file list in the guide's own `README.md` if you added or renamed a file.
-2. `grep -rn '<file-name>\.md#'` and `grep -rn '<file-name>\.md]'` across the whole `docs/` folder for the files you changed — other guides and area documents cross-link to these files by name/heading; a renamed heading breaks those references the same way a renumbered section breaks one in an area document.
-3. If what you found should change something in the area document itself (not just the guide's code convention) — do not fix it silently here. Flag it and hand it off to the `doc-area-architecture` process for that edit.
+1. `grep -rn 'practice/README\.md#'` across `docs/`, `.claude/` and `README.md`: a renamed heading breaks those links.
+2. If what you found should change the area document, do not fix it silently here: hand it to the `doc-area-architecture` process.

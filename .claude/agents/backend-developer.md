@@ -84,7 +84,7 @@ Cross-check `git diff origin/master...<branch> --name-only` and the key terms of
 - If you find candidates: `AskUserQuestion`, listing the files. If the user says yes, invoke `docs-architect` (via `Agent`) with the context. Then commit the result on the **same branch** and push; the pull request updates itself. If the user says no, leave `docs/` unchanged.
 - If you find nothing, skip this step silently.
 
-`docs/features/` and its diagrams follow the `docs-features-*` skills. Do not edit them by hand.
+A feature file in `docs/features/` follows [docs/standards/documentation.md §4](../../docs/standards/documentation.md#4-feature-file); a new feature is written by the skill `general-writing-user-story`.
 
 ## Step 9 — Final report
 
