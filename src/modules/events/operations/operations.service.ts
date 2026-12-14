@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EventResults } from '../storage/event-results.js';
+import { EventResults } from '../repositories/event-results.js';
 
 @Injectable()
 export class OperationsService {

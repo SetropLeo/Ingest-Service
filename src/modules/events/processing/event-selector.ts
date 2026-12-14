@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventQueue } from '../storage/event-queue.js';
-import { TakenEvent } from '../storage/event.schema.js';
-import { createLease, Lease } from '../storage/lease.js';
+import { EventQueue } from '../repositories/event-queue.js';
+import { TakenEvent } from '../schemas/event.schema.js';
+import { createLease, Lease } from '../repositories/lease.js';
 
 const PATIENTS_PER_SEARCH = 100;
 

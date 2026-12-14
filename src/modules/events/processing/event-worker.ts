@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { describeError } from '../../../common/describe-error.js';
-import { TakenEvent } from '../storage/event.schema.js';
+import { TakenEvent } from '../schemas/event.schema.js';
 import { EventProcessor } from './event-processor.js';
 import { EventSelector } from './event-selector.js';
 

@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventQueue } from '../storage/event-queue.js';
-import { TakenEvent } from '../storage/event.schema.js';
+import { EventQueue } from '../repositories/event-queue.js';
+import { TakenEvent } from '../schemas/event.schema.js';
 import { EventSelector } from './event-selector.js';
 
 const ORDERING_WINDOW = 2000;

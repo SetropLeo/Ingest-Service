@@ -2,7 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { isDuplicateKeyError } from './duplicate-key-error.js';
-import { Event, NewEvent } from './event.schema.js';
+import { Event, NewEvent } from '../schemas/event.schema.js';
 
 @Injectable()
 export class EventsRepository implements OnModuleInit {

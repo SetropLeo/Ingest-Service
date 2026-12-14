@@ -6,8 +6,8 @@ import {
 import { describeError } from '../../../common/describe-error.js';
 import { CreateEventDto } from './create-event.dto.js';
 import { eventIdentity } from './event-identity.js';
-import { EventsRepository } from '../storage/events.repository.js';
-import { NewEvent } from '../storage/event.schema.js';
+import { EventsRepository } from '../repositories/events.repository.js';
+import { NewEvent } from '../schemas/event.schema.js';
 
 @Injectable()
 export class IngestService {

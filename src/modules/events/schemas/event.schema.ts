@@ -88,6 +88,9 @@ export type NewEvent = Pick<
   '_id' | 'patientId' | 'type' | 'data' | 'ts' | 'receivedAt'
 >;
 
+/** Where an event sits in the order of its patient, which is `ts` and then `_id`. */
+export type EventPosition = Pick<Event, '_id' | 'ts'>;
+
 export const EventSchema = SchemaFactory.createForClass(Event);
 
 /**

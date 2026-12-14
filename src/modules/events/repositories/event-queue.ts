@@ -8,7 +8,7 @@ import {
   BUSY_STATUSES,
   ONE_BUSY_EVENT_PER_PATIENT_INDEX,
   TakenEvent,
-} from './event.schema.js';
+} from '../schemas/event.schema.js';
 
 /**
  * The events seen as a queue: how a worker takes over the events of a worker

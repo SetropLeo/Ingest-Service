@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { Event } from './event.schema.js';
-
-/** Where an event sits in the order of its patient, which is `ts` and then `_id`. */
-export type EventPosition = Pick<Event, '_id' | 'ts'>;
+import { Event, EventPosition } from '../schemas/event.schema.js';
 
 /** What happened to an event when someone asked to try it again. */
 export type RequeueResult = 'requeued' | 'not-failed' | 'not-found';

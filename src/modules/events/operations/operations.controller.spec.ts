@@ -11,7 +11,7 @@ import {
   vi,
 } from 'vitest';
 import { configureApp } from '../../../app.setup.js';
-import { EventResults } from '../storage/event-results.js';
+import { EventResults } from '../repositories/event-results.js';
 import { OperationsController } from './operations.controller.js';
 import { OperationsService } from './operations.service.js';
 

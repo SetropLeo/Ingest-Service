@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventResults } from '../storage/event-results.js';
+import { EventResults } from '../repositories/event-results.js';
 import { OperationsService } from './operations.service.js';
 
 describe('OperationsService', () => {
