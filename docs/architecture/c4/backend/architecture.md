@@ -24,40 +24,50 @@ Behaviour is described per [feature](../../../features/README.md); what is not s
 
 ## 3. Modules / Internal Organization
 
-The reasoning is in [ADR 0001](../../../decisions/0001-modular-monolith-with-module-boundaries.md).
+Standard NestJS feature modules, with controller -> service -> repository layers. The reasoning is in [ADR 0011](../../../decisions/0011-nestjs-feature-modules-with-layers.md).
 
 | Rule | Checked by |
 |---|---|
-| `infrastructure/` is technology; `modules/` is behaviour, one module per business subject | Review |
-| `infrastructure/` never imports `modules/` | `npm run lint` |
-| A module never imports another module, nor its files | `npm run lint` |
-| Inside a module, no folder imports `ingestion/`, `processing/` or `operations/`; shared code goes through `storage/` | `npm run lint` |
+| `modules/` holds the behaviour, one feature module per business subject; `config/`, `common/`, `database/` and `integrations/` sit beside it | Review |
+| Nothing outside `modules/` imports from it, except `app.module.ts` | `npm run lint` |
+| A feature module never imports another module, nor its files | `npm run lint` |
+| `repositories/` and `schemas/` import no controller, service or `processing/` | `npm run lint` |
+| Controller and service do not import `processing/`, and `processing/` imports neither of them | `npm run lint` |
+| The controller does not import `repositories/`: it goes through the service | `npm run lint` |
+| Every query is in `repositories/`, and only its classes inject the model | Review |
 | Imports are explicit, only configuration is global, `AppModule` only composes | Review |
-| A folder of `infrastructure/` has a Nest module only when it has a provider to inject | Review |
+| A folder outside `modules/` has a Nest module only when it has a provider to inject | Review |
 
-The lint rule is `no-restricted-imports` in `.oxlintrc.json`. It matches relative paths, not a dynamic `import()`.
+The lint rule is `no-restricted-imports` in `.oxlintrc.json`. Its limits:
+
+- It matches relative import paths. A literal dynamic `import()` is checked (tried with oxlint 1.97.0), a path computed at runtime is not.
+- It covers `src/` and `scripts/`, not `test/`.
+- The controller and service rules do not apply to their `*.spec.ts` files, which keep only the rule between modules.
 
 ```text
 src/
 ├── main.ts              creates the application and listens on PORT
 ├── app.setup.ts         ValidationPipe and shutdown hooks, shared with the tests
 ├── app.module.ts        ConfigModule (global), HealthModule, EventsModule
-├── infrastructure/
-│   ├── config/          validateEnvironment (no Nest module)
-│   ├── database/        DatabaseModule: the MongoDB connection
-│   ├── external-system/ ExternalSystem (abstract class) and SimulatedExternalSystem
-│   └── logging/         describeError, getErrorName: name and code, never the message
+├── config/              validateEnvironment (no Nest module)
+├── common/              describeError, getErrorName: name and code, never the message
+├── database/            DatabaseModule: the MongoDB connection
+├── integrations/
+│   └── external-system/ ExternalSystem (abstract class) and SimulatedExternalSystem
 └── modules/
     ├── health/          GET /healthz
     └── events/
-        ├── ingestion/   controller, DTO, identity, IngestService
-        ├── processing/  EventWorker, EventSelector, EventProcessor, FailureHandler, retry delay, out-of-order rule
-        ├── operations/  retry route and OperationsService
-        ├── storage/     the only code that knows Mongoose: schema, indexes, lease, and
-        │                EventsRepository (indexes, store)
-        │                EventQueue (findReadyPatients, takeEarliestOf, retakeExpired)
-        │                EventResults (findLatestProcessedOf, complete, scheduleRetry, markFailed, requeueFailed)
-        └── e2e/         tests against a real MongoDB
+        ├── events.controller.ts   POST /events and POST /events/:id/retry
+        ├── events.service.ts      EventsService: accepts an event, requeues a failed one
+        ├── event-identity.ts      id of an event from its content
+        ├── dto/                   body of POST /events
+        ├── schemas/               Mongoose schema, indexes and event types
+        ├── repositories/          lease, duplicate key check, and
+        │                          EventsRepository (indexes, store)
+        │                          EventQueue (findReadyPatients, takeEarliestOf, retakeExpired)
+        │                          EventResults (findLatestProcessedOf, complete, scheduleRetry, markFailed, requeueFailed)
+        └── processing/            EventWorker, EventSelector, EventProcessor, FailureHandler, retry delay, out-of-order rule
+test/                    e2e tests against a real MongoDB
 ```
 
 ```mermaid
@@ -65,13 +75,13 @@ flowchart TD
     Main[main.ts] --> App[AppModule]
     App --> Config[ConfigModule, global]
     App --> Health[HealthModule]
-    App --> Events[EventsModule]
-    Events --> Ing[ingestion]
-    Events --> Proc[processing]
-    Events --> Ops[operations]
-    Ing --> Sto[storage]
-    Proc --> Sto
-    Ops --> Sto
+    App --> Events
+    subgraph Events[EventsModule]
+        Ctrl[EventsController] --> Svc[EventsService]
+        Svc --> Repo[repositories]
+        Proc[processing] --> Repo
+        Repo --> Sch[schemas]
+    end
     Health --> Db[DatabaseModule]
     Events --> Db
     Events --> Ext[ExternalSystemModule]
@@ -119,7 +129,7 @@ There is no other area. Outside itself, the backend is called by senders (`POST 
 ### 5.1 Accepting an event
 
 1. `ValidationPipe` checks the body.
-2. `IngestService` computes the identity and stores the event. On a duplicate key, the repository adds 1 to `duplicates` and waits for that write ([ADR 0006](../../../decisions/0006-identify-an-event-by-its-content.md)).
+2. `EventsService` computes the identity and stores the event. On a duplicate key, the repository adds 1 to `duplicates` and waits for that write ([ADR 0006](../../../decisions/0006-identify-an-event-by-its-content.md)).
 3. `202` with the `id` after the write is in the journal, else `503`.
 
 ### 5.2 The worker
@@ -198,9 +208,9 @@ The criterion: **what depends on MongoDB itself** (unique index, concurrent upda
 
 | Command | Covers | Does not cover |
 |---|---|---|
-| `npm test` (`*.spec.ts` next to the code) | Validation, identity, routes, worker, selector, processor, failures, retry delay, out-of-order rule, configuration, health with a mocked ping, simulated system | Any query of `storage/` |
-| `npm run test:e2e` (`src/modules/events/e2e/`, needs the Compose `mongo`) | Duplicates, processing and indexes, ordering with three instances, abandoned and lost leases, failures and retry | Write concern, time limits, the health route, a failing `duplicates` update |
-| `npm run build`, `lint`, `typecheck` | Compilation, lint and module boundaries, types of `src/` and `scripts/` | Behaviour |
+| `npm test` (`*.spec.ts` next to the code) | Validation, identity, routes, worker, selector, processor, failures, retry delay, out-of-order rule, configuration, health with a mocked ping, simulated system | Any query of `repositories/` |
+| `npm run test:e2e` (`test/`, needs the Compose `mongo`) | Duplicates, processing and indexes, ordering with three instances, abandoned and lost leases, failures and retry | Write concern, time limits, the health route, a failing `duplicates` update |
+| `npm run build`, `lint`, `typecheck` | Compilation, lint and module boundaries, types of `src/`, `test/` and `scripts/` | Behaviour |
 | [`npm run demo`](../../../../README.md#see-it-hold-up) | The whole system under load with a killed instance | A benchmark: one machine |
 
 Each e2e run uses a database of its own, dropped at the end, at `E2E_MONGODB_URL`; it fails, without skipping, when MongoDB is not reachable. Where events are processed, the external system is a fake, so nothing is proven about a real one.

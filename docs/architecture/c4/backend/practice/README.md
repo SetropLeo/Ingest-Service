@@ -8,10 +8,15 @@ The rules are in [architecture.md §3](../architecture.md#3-modules--internal-or
 
 | You are adding | It goes to |
 |---|---|
-| Something about a technology (connection, client, logging, configuration) | `src/infrastructure/<technology>/` |
-| Code two modules need | `src/infrastructure/`, if it holds no business rule |
-| Behaviour of events | A folder of `src/modules/events/`: `ingestion/` (request to stored event), `processing/` (what the worker does), `operations/` (routes for those who run the service), `storage/` (every query, schema and index) |
-| A new business subject | A new module in `src/modules/`, composed by `AppModule` |
+| Configuration | `src/config/` |
+| The database connection | `src/database/` |
+| A client of another system | `src/integrations/<system>/` |
+| A helper with no business rule, used in several places | `src/common/` |
+| A route of events, and what it does | `events.controller.ts` and `events.service.ts` in `src/modules/events/`, the body in `dto/` |
+| What the worker does | `src/modules/events/processing/` |
+| A query | `src/modules/events/repositories/` |
+| A field or an index | `src/modules/events/schemas/` |
+| A new business subject | A new feature module in `src/modules/`, composed by `AppModule` |
 
 - A module lists what it uses in `imports`; no `@Global()` module of our own.
 - A provider with more than one possible implementation is an abstract class used as the token, as `ExternalSystem`.
@@ -32,11 +37,11 @@ The rules are in [architecture.md §3](../architecture.md#3-modules--internal-or
 | Boolean | A question (`is`, `has`, `was`) | `wasScheduled` |
 
 - Comments are few and say what the code cannot (why `minimize: false`, why a `hint`). No ADR references.
-- TSDoc documents exported functions, classes whose role is not obvious and public methods. Not fully kept: many private helpers, the route handlers, `bootstrap` and a few classes (`EventsRepository`, `IngestService`, the DTO) have none.
+- TSDoc documents exported functions, classes whose role is not obvious and public methods. Not fully kept: many private helpers, the route handlers, `bootstrap` and a few classes (`EventsRepository`, `EventsService`, the DTO) have none.
 
 ## Configuration
 
-1. Add the variable to `EnvironmentVariables` in `src/infrastructure/config/environment.ts`, with validators and default. A rule between two variables goes in `validateEnvironment`.
+1. Add the variable to `EnvironmentVariables` in `src/config/environment.ts`, with validators and default. A rule between two variables goes in `validateEnvironment`.
 2. Add it to `.env.example` and to the [README](../../../../../README.md#configuration).
 3. Read it once, in the constructor, with `config.getOrThrow<number>('NAME')`.
 
@@ -44,7 +49,7 @@ A value nobody needs to change stays a named constant next to its use.
 
 ## Persistence
 
-- Services never see a model: they call `EventsRepository`, `EventQueue` or `EventResults`.
+- The service and `processing/` never see a model: they call `EventsRepository`, `EventQueue` or `EventResults`.
 - Change state with one guarded update: put the expected state in the filter and check what matched. Never read, decide and then write. Each operation touches one document.
 
 ```ts
@@ -57,7 +62,7 @@ return result.matchedCount === 1;
 - Every write of a worker filters by `leaseToken`.
 - A method returns what happened (`boolean`, `null`, `'requeued' | 'not-failed' | 'not-found'`) and throws only when MongoDB does not answer or confirm.
 - A unique index is the guarantee: catch error 11000 with `isDuplicateKeyError` and rethrow the rest.
-- Declare an index in `event.schema.ts` with a name and a comment, and assert it in `event-processing.e2e-spec.ts`. Changing its options needs a new name, or the application does not start on an existing database; the old index is not dropped.
+- Declare an index in `schemas/event.schema.ts` with a name and a comment, and assert it in `test/event-processing.e2e-spec.ts`. Changing its options needs a new name, or the application does not start on an existing database; the old index is not dropped.
 - Operations are cut at 1 s, so each query needs an index. Add a `hint` where MongoDB does not choose it. Read with `select` and `lean` when only values are needed.
 
 ## Errors and logging
@@ -66,7 +71,7 @@ return result.matchedCount === 1;
 |---|---|
 | Invalid input | Decorators on the DTO; do not validate again in the service |
 | Storage failed while accepting | Catch, log, throw `ServiceUnavailableException` with a fixed message |
-| Business outcome (unknown event, not failed) | Storage returns a value; the service turns it into `NotFoundException` or `ConflictException` |
+| Business outcome (unknown event, not failed) | The repository returns a value; the service turns it into `NotFoundException` or `ConflictException` |
 | Background work | No path may reject: catch everything (`EventProcessor`, `FailureHandler`, the loop of `EventWorker`) |
 
 One Nest `Logger` per class; describe an error with `describeError`, never its message; store only `getErrorName`. What may be logged: [ADR 0005](../../../../decisions/0005-keep-clinical-data-out-of-logs.md). The retry route has no error handling: do not copy it, follow the event route.
@@ -77,7 +82,7 @@ Which kind of test: [architecture.md §7](../architecture.md#7-testing).
 
 With mocks:
 
-- A route test builds a testing module with the controller and service, replaces the storage class with `useValue`, calls `configureApp` and uses Supertest, so the real pipe runs.
+- A route test builds a testing module with the controller and service, replaces the repository classes with `useValue`, calls `configureApp` and uses Supertest, so the real pipe runs.
 - A class without HTTP is built with `new`, with `vi.fn()` objects and a fake `ConfigService`.
 - Use `vi.useFakeTimers()` for time. It does not cover `node:timers/promises`, so the simulated system is tested with real timers.
 - Where a log matters, spy on `Logger` and assert that no clinical value appears.
@@ -85,7 +90,7 @@ With mocks:
 
 With a real MongoDB:
 
-- Start with `createHarness(environment, replacements)` from `e2e-harness.ts`.
+- Start with `createHarness(environment, replacements)` from `test/e2e-harness.ts`.
 - Shorten waits through environment variables; replace the external system with a fake that can be held or made to fail.
 - Wait with `vi.waitFor` and `WAIT`, not with a fixed sleep.
 - Check that the test can fail: break the guarantee once and see it go red.
