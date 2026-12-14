@@ -3,7 +3,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { describeError } from '../../../infrastructure/logging/describe-error.js';
+import { describeError } from '../../../common/describe-error.js';
 import { CreateEventDto } from './create-event.dto.js';
 import { eventIdentity } from './event-identity.js';
 import { EventsRepository } from '../storage/events.repository.js';

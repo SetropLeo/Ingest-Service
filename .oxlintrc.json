@@ -61,7 +61,12 @@
       }
     },
     {
-      "files": ["src/infrastructure/**/*.ts"],
+      "files": [
+        "src/common/**/*.ts",
+        "src/config/**/*.ts",
+        "src/database/**/*.ts",
+        "src/integrations/**/*.ts"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -69,7 +74,7 @@
             "patterns": [
               {
                 "regex": "(^|/)modules/",
-                "message": "Infrastructure must not import from modules. It knows no business rules."
+                "message": "Shared code must not import from modules. It knows no business rules."
               }
             ]
           }

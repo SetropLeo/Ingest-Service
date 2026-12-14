@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { DatabaseModule } from '../../infrastructure/database/database.module.js';
-import { ExternalSystemModule } from '../../infrastructure/external-system/external-system.module.js';
+import { DatabaseModule } from '../../database/database.module.js';
+import { ExternalSystemModule } from '../../integrations/external-system/external-system.module.js';
 import { OperationsController } from './operations/operations.controller.js';
 import { OperationsService } from './operations/operations.service.js';
 import { EventsController } from './ingestion/events.controller.js';

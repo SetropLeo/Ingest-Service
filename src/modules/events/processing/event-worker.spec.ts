@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExternalSystem } from '../../../infrastructure/external-system/external-system.js';
+import { ExternalSystem } from '../../../integrations/external-system/external-system.js';
 import { TakenEvent } from '../storage/event.schema.js';
 import { EventResults } from '../storage/event-results.js';
 import { EventProcessor } from './event-processor.js';
