@@ -3,11 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EventRequeue } from '../storage/event-requeue.js';
+import { EventResults } from '../storage/event-results.js';
 
 @Injectable()
 export class OperationsService {
-  constructor(private readonly requeue: EventRequeue) {}
+  constructor(private readonly results: EventResults) {}
 
   /**
    * Puts a failed event back in the queue to be tried again.
@@ -18,7 +18,7 @@ export class OperationsService {
    * @throws ConflictException When the event has not failed.
    */
   async retryFailedEvent(eventId: string): Promise<{ id: string }> {
-    const result = await this.requeue.requeueFailed(eventId);
+    const result = await this.results.requeueFailed(eventId);
 
     if (result === 'not-found') {
       throw new NotFoundException('Event not found');

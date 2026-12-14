@@ -11,20 +11,20 @@ import {
   vi,
 } from 'vitest';
 import { configureApp } from '../../../app.setup.js';
-import { EventRequeue } from '../storage/event-requeue.js';
+import { EventResults } from '../storage/event-results.js';
 import { OperationsController } from './operations.controller.js';
 import { OperationsService } from './operations.service.js';
 
 describe('OperationsController', () => {
   let app: INestApplication;
-  const requeue = { requeueFailed: vi.fn() };
+  const results = { requeueFailed: vi.fn() };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [OperationsController],
       providers: [
         OperationsService,
-        { provide: EventRequeue, useValue: requeue },
+        { provide: EventResults, useValue: results },
       ],
     }).compile();
 
@@ -47,18 +47,18 @@ describe('OperationsController', () => {
       ['not-found', 404],
       ['not-failed', 409],
     ])('answers %s with %i', async (result, status) => {
-      requeue.requeueFailed.mockResolvedValue(result);
+      results.requeueFailed.mockResolvedValue(result);
 
       const response = await request(app.getHttpServer()).post(
         '/events/event-1/retry',
       );
 
       expect(response.status).toBe(status);
-      expect(requeue.requeueFailed).toHaveBeenCalledWith('event-1');
+      expect(results.requeueFailed).toHaveBeenCalledWith('event-1');
     });
 
     it('answers 202 with the id and nothing else', async () => {
-      requeue.requeueFailed.mockResolvedValue('requeued');
+      results.requeueFailed.mockResolvedValue('requeued');
 
       const response = await request(app.getHttpServer()).post(
         '/events/event-1/retry',

@@ -103,7 +103,7 @@ Code layout (`src/`): `infrastructure/` is technology and never imports `modules
 | `modules/health/` | `GET /healthz` |
 | `modules/events/ingestion/` | Controller, validation, identity of an event |
 | `modules/events/processing/` | Worker, selector of the next event, processor, failure handler |
-| `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results, failures |
+| `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results |
 | `modules/events/operations/` | Retry route |
 | `scripts/demo/` | The demonstration |
 
@@ -116,7 +116,7 @@ Code layout (`src/`): `infrastructure/` is technology and never imports `modules
 | No guarantee of order; the result depends on the sequence | One event at a time per patient, in `ts` order, enforced by a unique partial index, so it holds across instances. A 2 s window puts in order what arrives close together. A later event is processed and flagged `outOfOrder` | [event-selector.ts](src/modules/events/processing/event-selector.ts), [event.schema.ts](src/modules/events/storage/event.schema.ts), [out-of-order.ts](src/modules/events/processing/out-of-order.ts), [ADR 0014](docs/decisions/0014-process-one-event-at-a-time-per-patient-in-ts-order.md) |
 | Never lost | `202` only after a write acknowledged by the journal (`w: majority, j: true`). If MongoDB does not confirm, the answer is `503` and the sender retries | [database.module.ts](src/infrastructure/database/database.module.ts), [ingest.service.ts](src/modules/events/ingestion/ingest.service.ts), [ADR 0004](docs/decisions/0004-acknowledge-events-after-durable-write.md) |
 | Never counted twice | The identity above, and an outcome recorded only by the holder of the current lease token | [event-results.ts](src/modules/events/storage/event-results.ts), [ADR 0015](docs/decisions/0015-call-at-least-once-record-the-outcome-once.md) |
-| Processes are killed at any moment | A 30 s lease with a unique token. An expired lease is taken over atomically while the status stays `processing`, so the patient's order holds. A graceful stop waits up to 10 s for running events. Compose restarts a dead process | [lease.ts](src/modules/events/storage/lease.ts), [event-recovery.ts](src/modules/events/storage/event-recovery.ts), [event-worker.ts](src/modules/events/processing/event-worker.ts), [docker-compose.yml](docker-compose.yml) |
+| Processes are killed at any moment | A 30 s lease with a unique token. An expired lease is taken over atomically while the status stays `processing`, so the patient's order holds. A graceful stop waits up to 10 s for running events. Compose restarts a dead process | [lease.ts](src/modules/events/storage/lease.ts), [event-queue.ts](src/modules/events/storage/event-queue.ts), [event-worker.ts](src/modules/events/processing/event-worker.ts), [docker-compose.yml](docker-compose.yml) |
 | The external call fails | Retry with waits of 5 s doubling to 5 min, 10 attempts, about 20 minutes. Then `failed`, which holds the patient until `retry` | [failure-handler.ts](src/modules/events/processing/failure-handler.ts), [retry-delay.ts](src/modules/events/processing/retry-delay.ts), [ADR 0016](docs/decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md) |
 | The sender must get an answer at once | The controller only validates and writes. Processing never runs in the request. Measured p95 of 4 ms in the demonstration | [events.controller.ts](src/modules/events/ingestion/events.controller.ts) |
 

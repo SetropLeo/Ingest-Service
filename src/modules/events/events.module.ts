@@ -4,9 +4,7 @@ import { DatabaseModule } from '../../infrastructure/database/database.module.js
 import { ExternalSystemModule } from '../../infrastructure/external-system/external-system.module.js';
 import { OperationsController } from './operations/operations.controller.js';
 import { OperationsService } from './operations/operations.service.js';
-import { EventRequeue } from './storage/event-requeue.js';
 import { EventsController } from './ingestion/events.controller.js';
-import { EventFailures } from './storage/event-failures.js';
 import { EventQueue } from './storage/event-queue.js';
 import { EventResults } from './storage/event-results.js';
 import { EventsRepository } from './storage/events.repository.js';
@@ -29,8 +27,6 @@ import { Event, EventSchema } from './storage/event.schema.js';
     EventsRepository,
     EventQueue,
     EventResults,
-    EventFailures,
-    EventRequeue,
     OperationsService,
     FailureHandler,
     EventProcessor,
