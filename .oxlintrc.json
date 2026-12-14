@@ -9,6 +9,28 @@
   },
   "overrides": [
     {
+      "files": ["src/**/*.ts", "scripts/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)modules/",
+                "message": "Only AppModule imports from modules."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/app.module.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
       "files": ["src/modules/*/*.ts"],
       "rules": {
         "no-restricted-imports": [
@@ -17,7 +39,63 @@
             "patterns": [
               {
                 "regex": "^\\.\\./[^.]",
-                "message": "A module must not import another module. Only AppModule composes modules."
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "(^|/)modules/",
+                "message": "A module must not import another module."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/*/*.controller.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./[^.]",
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "(^|/)modules/",
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "(^|/)processing/",
+                "message": "This file must not import from processing."
+              },
+              {
+                "regex": "(^|/)repositories/",
+                "message": "A controller must not import from repositories. Go through the service."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/*/*.service.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./[^.]",
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "(^|/)modules/",
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "(^|/)processing/",
+                "message": "This file must not import from processing."
               }
             ]
           }
@@ -33,27 +111,11 @@
             "patterns": [
               {
                 "regex": "^\\.\\./\\.\\./[^.]",
-                "message": "A module must not import another module. Only AppModule composes modules."
+                "message": "A module must not import another module."
               },
               {
-                "regex": "^\\.\\./(ingestion|processing|operations)/",
-                "message": "Folders of a module must not import each other. Share code through storage."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/modules/*/e2e/*.ts"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^\\.\\./\\.\\./[^.]",
-                "message": "A module must not import another module. Only AppModule composes modules."
+                "regex": "(^|/)modules/",
+                "message": "A module must not import another module."
               }
             ]
           }
@@ -62,10 +124,8 @@
     },
     {
       "files": [
-        "src/common/**/*.ts",
-        "src/config/**/*.ts",
-        "src/database/**/*.ts",
-        "src/integrations/**/*.ts"
+        "src/modules/*/repositories/*.ts",
+        "src/modules/*/schemas/*.ts"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -73,8 +133,44 @@
           {
             "patterns": [
               {
+                "regex": "^\\.\\./\\.\\./[^.]",
+                "message": "A module must not import another module."
+              },
+              {
                 "regex": "(^|/)modules/",
-                "message": "Shared code must not import from modules. It knows no business rules."
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "\\.(controller|service)(\\.js)?$",
+                "message": "This folder must not import a controller or a service."
+              },
+              {
+                "regex": "(^|/)processing/",
+                "message": "This file must not import from processing."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/*/processing/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./\\.\\./[^.]",
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "(^|/)modules/",
+                "message": "A module must not import another module."
+              },
+              {
+                "regex": "\\.(controller|service)(\\.js)?$",
+                "message": "This folder must not import a controller or a service."
               }
             ]
           }
