@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventRecovery } from '../storage/event-recovery.js';
 import { EventQueue } from '../storage/event-queue.js';
 import { TakenEvent } from '../storage/event.schema.js';
 import { createLease, Lease } from '../storage/lease.js';
@@ -21,7 +20,6 @@ export class EventSelector {
 
   constructor(
     private readonly queue: EventQueue,
-    private readonly recovery: EventRecovery,
     config: ConfigService,
   ) {
     this.orderingWindowInMilliseconds =
@@ -38,7 +36,7 @@ export class EventSelector {
    * @throws When MongoDB does not answer.
    */
   async takeNext(): Promise<TakenEvent | null> {
-    const abandonedEvent = await this.recovery.retakeExpired(this.newLease());
+    const abandonedEvent = await this.queue.retakeExpired(this.newLease());
 
     if (abandonedEvent) {
       return abandonedEvent;

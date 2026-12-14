@@ -1,30 +1,95 @@
 # Practice Guide — Backend
 
-> "How do I write this code today": layout, style, persistence, errors and tests. It is **not** where architecture decisions live: those are in [`../architecture.md`](../architecture.md). If this guide ever contradicts `../architecture.md`, the architecture document wins and this guide is corrected, never the other way around.
+How to write code inside the [architecture](../architecture.md): only what that document does not say. It describes this repository's code; if the two disagree, the architecture document wins.
 
-## Where this content comes from
+## Where new code goes
 
-A review of this repository's own code (`src/`, `.oxlintrc.json`, `package.json`, `tsconfig.json`). No external source was mined and nothing was reused from another guide, because there is none. It describes what the code does; where the code does not keep a convention, the file says so.
+The rules are in [architecture.md §3](../architecture.md#3-modules--internal-organization).
 
-## Route map
-
-| I am going to... | Read... |
+| You are adding | It goes to |
 |---|---|
-| Add a file, a folder or a module, or import something | [01-layout-and-boundaries.md](01-layout-and-boundaries.md) |
-| Write or name a function, a comment or a setting | [02-code-style.md](02-code-style.md) |
-| Read or write the database | [03-persistence.md](03-persistence.md) |
-| Handle an error, answer a request or log something | [04-errors-and-logging.md](04-errors-and-logging.md) |
-| Write a test | [05-testing.md](05-testing.md) |
+| Something about a technology (connection, client, logging, configuration) | `src/infrastructure/<technology>/` |
+| Code two modules need | `src/infrastructure/`, if it holds no business rule |
+| Behaviour of events | A folder of `src/modules/events/`: `ingestion/` (request to stored event), `processing/` (what the worker does), `operations/` (routes for those who run the service), `storage/` (every query, schema and index) |
+| A new business subject | A new module in `src/modules/`, composed by `AppModule` |
 
-## Files
+- A module lists what it uses in `imports`; no `@Global()` module of our own.
+- A provider with more than one possible implementation is an abstract class used as the token, as `ExternalSystem`.
+- The e2e harness uses a dynamic `import()` to set the environment before loading `AppModule`. Do not copy it into application code.
 
-1. [01-layout-and-boundaries.md](01-layout-and-boundaries.md): where code goes and what may import what.
-2. [02-code-style.md](02-code-style.md): readable steps, naming, comments, configuration.
-3. [03-persistence.md](03-persistence.md): the storage folder and atomic updates.
-4. [04-errors-and-logging.md](04-errors-and-logging.md): HTTP errors, background errors, what never reaches a log.
-5. [05-testing.md](05-testing.md): which kind of test, and how each is set up.
+## Style
+
+- **Named steps.** Give each step a named variable instead of nesting calls, also for conditions (`hasAttemptsLeft`, `leaseOutlastsTimeout`) and Mongoose filters and updates (`markAsProcessed`).
+- A public method reads as a list of steps and delegates each to a small private method (`EventSelector.takeNext`).
+- A rule with no input or output of its own is a pure function in its own file, tested without Nest (`retry-delay.ts`, `out-of-order.ts`).
+
+| Element | Convention | Example |
+|---|---|---|
+| File | kebab-case, with a role suffix (`.module`, `.controller`, `.service`, `.repository`, `.dto`, `.schema`, `.spec`, `.e2e-spec`) | `events.controller.ts` |
+| Class, type | PascalCase | `FailureHandler` |
+| Constant | `SCREAMING_SNAKE_CASE` | `PATIENTS_PER_SEARCH` |
+| Duration | Unit in the name | `LEASE_DURATION_MS` |
+| Boolean | A question (`is`, `has`, `was`) | `wasScheduled` |
+
+- Comments are few and say what the code cannot (why `minimize: false`, why a `hint`). No ADR references.
+- TSDoc documents exported functions, classes whose role is not obvious and public methods. Not fully kept: many private helpers, the route handlers, `bootstrap` and a few classes (`EventsRepository`, `IngestService`, the DTO) have none.
+
+## Configuration
+
+1. Add the variable to `EnvironmentVariables` in `src/infrastructure/config/environment.ts`, with validators and default. A rule between two variables goes in `validateEnvironment`.
+2. Add it to `.env.example` and to the [README](../../../../../README.md#configuration).
+3. Read it once, in the constructor, with `config.getOrThrow<number>('NAME')`.
+
+A value nobody needs to change stays a named constant next to its use.
+
+## Persistence
+
+- Services never see a model: they call `EventsRepository`, `EventQueue` or `EventResults`.
+- Change state with one guarded update: put the expected state in the filter and check what matched. Never read, decide and then write. Each operation touches one document.
+
+```ts
+const stillLeased = this.stillLeased(eventId, leaseToken);
+const result = await this.model.updateOne(stillLeased, markAsProcessed);
+
+return result.matchedCount === 1;
+```
+
+- Every write of a worker filters by `leaseToken`.
+- A method returns what happened (`boolean`, `null`, `'requeued' | 'not-failed' | 'not-found'`) and throws only when MongoDB does not answer or confirm.
+- A unique index is the guarantee: catch error 11000 with `isDuplicateKeyError` and rethrow the rest.
+- Declare an index in `event.schema.ts` with a name and a comment, and assert it in `event-processing.e2e-spec.ts`. Changing its options needs a new name, or the application does not start on an existing database; the old index is not dropped.
+- Operations are cut at 1 s, so each query needs an index. Add a `hint` where MongoDB does not choose it. Read with `select` and `lean` when only values are needed.
+
+## Errors and logging
+
+| Case | How |
+|---|---|
+| Invalid input | Decorators on the DTO; do not validate again in the service |
+| Storage failed while accepting | Catch, log, throw `ServiceUnavailableException` with a fixed message |
+| Business outcome (unknown event, not failed) | Storage returns a value; the service turns it into `NotFoundException` or `ConflictException` |
+| Background work | No path may reject: catch everything (`EventProcessor`, `FailureHandler`, the loop of `EventWorker`) |
+
+One Nest `Logger` per class; describe an error with `describeError`, never its message; store only `getErrorName`. What may be logged: [ADR 0005](../../../../decisions/0005-keep-clinical-data-out-of-logs.md). The retry route has no error handling: do not copy it, follow the event route.
+
+## Testing
+
+Which kind of test: [architecture.md §7](../architecture.md#7-testing).
+
+With mocks:
+
+- A route test builds a testing module with the controller and service, replaces the storage class with `useValue`, calls `configureApp` and uses Supertest, so the real pipe runs.
+- A class without HTTP is built with `new`, with `vi.fn()` objects and a fake `ConfigService`.
+- Use `vi.useFakeTimers()` for time. It does not cover `node:timers/promises`, so the simulated system is tested with real timers.
+- Where a log matters, spy on `Logger` and assert that no clinical value appears.
+- The `as unknown as` casts keep mocks short, and let a mock drift from the real signature unnoticed.
+
+With a real MongoDB:
+
+- Start with `createHarness(environment, replacements)` from `e2e-harness.ts`.
+- Shorten waits through environment variables; replace the external system with a fake that can be held or made to fail.
+- Wait with `vi.waitFor` and `WAIT`, not with a fixed sleep.
+- Check that the test can fail: break the guarantee once and see it go red.
 
 ## Open Items
 
-- Should TSDoc be required on private helpers and route handlers too, or does the rule cover exported functions and public methods only? Today they mostly have none ([02-code-style.md](02-code-style.md)).
-- Should a database failure on the operations routes be handled like on the event routes ([04-errors-and-logging.md](04-errors-and-logging.md))?
+- Should TSDoc also be required on private helpers and route handlers?

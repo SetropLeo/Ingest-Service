@@ -4,7 +4,7 @@ import {
   describeError,
   getErrorName,
 } from '../../../infrastructure/logging/describe-error.js';
-import { EventFailures } from '../storage/event-failures.js';
+import { EventResults } from '../storage/event-results.js';
 import { TakenEvent } from '../storage/event.schema.js';
 import { retryDelayInMilliseconds } from './retry-delay.js';
 
@@ -16,7 +16,7 @@ export class FailureHandler {
   private readonly maxAttempts: number;
 
   constructor(
-    private readonly failures: EventFailures,
+    private readonly results: EventResults,
     config: ConfigService,
   ) {
     this.firstRetryDelayInMilliseconds =
@@ -88,7 +88,7 @@ export class FailureHandler {
       this.firstRetryDelayInMilliseconds,
     );
     const retryAt = new Date(Date.now() + wait);
-    const wasScheduled = await this.failures.scheduleRetry(
+    const wasScheduled = await this.results.scheduleRetry(
       event._id,
       event.leaseToken,
       errorName,
@@ -104,7 +104,7 @@ export class FailureHandler {
     event: TakenEvent,
     errorName?: string,
   ): Promise<void> {
-    const wasMarked = await this.failures.markFailed(
+    const wasMarked = await this.results.markFailed(
       event._id,
       event.leaseToken,
       errorName,

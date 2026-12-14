@@ -9,7 +9,7 @@ For any task that changes something in this repository (documentation, the `.cla
 | Agent | Covers |
 |---|---|
 | [`backend-developer`](.claude/agents/backend-developer.md) | Implements a bug fix, feature or improvement whose category and description are defined, validates it, commits and opens the pull request against `master` |
-| [`docs-architect`](.claude/agents/docs-architect.md) | Architecture documentation: `docs/01-overview.md`, `docs/architecture/**`, `docs/decisions/**`, `docs/standards/**`, `docs/roadmap/**`, `docs/research/**` |
+| [`docs-architect`](.claude/agents/docs-architect.md) | Architecture documentation: `docs/README.md`, `docs/architecture/**`, `docs/decisions/**`, `docs/standards/**` |
 
 The `description` of each agent and skill already triggers it from a natural-language request. This file documents only the **order in which they are chained**, which no `description` covers alone.
 
@@ -23,16 +23,15 @@ Before investigating code, opening a branch or delegating, find out what the doc
 
 | Question / request | Where to read |
 |---|---|
-| I don't know which area or module | [`docs/README.md`](docs/README.md), then [`docs/01-overview.md`](docs/01-overview.md) §2 |
-| Visible behavior, business rule, who can do what | [`docs/features/README.md`](docs/features/README.md) (journey catalog; no journey yet) → `<journey>/overview.md` → `<feature>/{README,rules,permissions}.md` |
-| How two journeys relate | `docs/features/system-map.md` and `<journey>/diagrams/interactions.md` (created by `docs-features-diagramming` once journeys exist) |
+| I don't know which area or module | [`docs/README.md`](docs/README.md) |
+| Visible behavior, business rule, who can do what | [`docs/features/README.md`](docs/features/README.md) (feature catalog) → `docs/features/<feature>.md` |
+| How two journeys relate | The diagram in [`docs/features/README.md`](docs/features/README.md) |
 | How an area is built internally | `docs/architecture/c4/<area>/architecture.md` (use the `§N` anchors) |
 | System context and containers | [`docs/architecture/`](docs/architecture/) (C1 and C2 when they exist) |
 | Why something is the way it is (and whether it can change) | [`docs/decisions/README.md`](docs/decisions/README.md) → ADR `NNNN` |
-| How to write code inside the architecture | `docs/architecture/c4/<area>/practice/README.md` → numbered file (today: [backend practice guide](docs/architecture/c4/backend/practice/README.md)) |
+| How to write code inside the architecture | `docs/architecture/c4/<area>/practice/README.md` (today: [backend practice guide](docs/architecture/c4/backend/practice/README.md)) |
 | Naming, diagram and documentation conventions | [`docs/standards/`](docs/standards/) |
-| Product ideas not yet formalized, and their priority | [`docs/roadmap/README.md`](docs/roadmap/README.md) |
-| Market or technology research done before an idea | [`docs/research/README.md`](docs/research/README.md) |
+| Product ideas not yet built | [`README.md`](README.md#with-more-time) |
 | Confirm what the documentation claims | the code |
 
 The documentation describes the state in which it was written. When it disagrees with the code, the code wins and the divergence goes into the report. An accepted ADR is never reversed silently: ask the user first.
@@ -47,7 +46,7 @@ Each flow is a chain of existing agents and skills. Never reimplement the orches
 
 ### Flow B: new user story (capability that does not exist yet)
 1. `docs-features-scaffold-journey`: creates the journey in `docs/features/` if it does not exist yet, and the folder with its catalog when it is missing.
-2. `general-writing-user-story`: writes the feature files (README, user story, rules, permissions, analytics, flow text).
+2. `general-writing-user-story`: writes the feature files (README, user story, rules, permissions, flow text).
 3. `docs-features-diagramming`: adds the Mermaid diagrams.
 
 Follow [`docs-features-conventions.md`](.claude/skills/_shared/docs-features-conventions.md). Changes to `docs/features/` are never edited by hand outside these skills.
@@ -62,7 +61,7 @@ The category (`bug`, `feature`, `improvement`, `docs` or `chore`) and the descri
 ### Flow D: audit of the `.claude/` catalog
 After reorganizing `docs/`, or periodically: skill `auditing-agents-and-skills-vs-docs` (read-only unless `--fix` or `--pr` is requested).
 
-### Flow E: roadmap triage (ideas in `docs/roadmap/`)
+### Flow E: roadmap triage (ideas in `docs/roadmap/`, a folder that does not exist until there is a first idea)
 1. `docs-architect`, with the skill `doc-roadmap-triage`: orders the pending ideas, writes or expands the matching documentation, updates `docs/roadmap/priorities.md` and returns the issue content.
 2. Someone opens the issue by hand (there is no task tracker integration). A new end-to-end capability follows Flow B instead.
 3. The documentation written in step 1 goes to a pull request as in step 2 of Flow A.

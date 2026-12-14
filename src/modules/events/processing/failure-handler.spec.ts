@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventFailures } from '../storage/event-failures.js';
+import { EventResults } from '../storage/event-results.js';
 import { TakenEvent } from '../storage/event.schema.js';
 import { FailureHandler } from './failure-handler.js';
 
@@ -25,14 +25,14 @@ function takenEvent(attempts: number): TakenEvent {
 }
 
 describe('FailureHandler', () => {
-  const failures = { scheduleRetry: vi.fn(), markFailed: vi.fn() };
+  const results = { scheduleRetry: vi.fn(), markFailed: vi.fn() };
   const MAX_ATTEMPTS = 4;
   const settings = { RETRY_DELAY_MS: FIRST_DELAY, MAX_ATTEMPTS };
   const config = {
     getOrThrow: (name: keyof typeof settings) => settings[name],
   };
   const handler = new FailureHandler(
-    failures as unknown as EventFailures,
+    results as unknown as EventResults,
     config as unknown as ConfigService,
   );
   const logError = vi.spyOn(Logger.prototype, 'error');
@@ -43,8 +43,8 @@ describe('FailureHandler', () => {
     vi.useFakeTimers({ now: NOW });
     logError.mockImplementation(() => undefined);
     logWarning.mockImplementation(() => undefined);
-    failures.scheduleRetry.mockResolvedValue(true);
-    failures.markFailed.mockResolvedValue(true);
+    results.scheduleRetry.mockResolvedValue(true);
+    results.markFailed.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -58,7 +58,7 @@ describe('FailureHandler', () => {
 
     await handler.handle(takenEvent(1), error);
 
-    expect(failures.scheduleRetry).toHaveBeenCalledWith(
+    expect(results.scheduleRetry).toHaveBeenCalledWith(
       'event-1',
       'token-1',
       'ExternalError',
@@ -69,8 +69,8 @@ describe('FailureHandler', () => {
   it('keeps trying until the last attempt', async () => {
     await handler.handle(takenEvent(MAX_ATTEMPTS - 1), new Error('boom'));
 
-    expect(failures.scheduleRetry).toHaveBeenCalledOnce();
-    expect(failures.markFailed).not.toHaveBeenCalled();
+    expect(results.scheduleRetry).toHaveBeenCalledOnce();
+    expect(results.markFailed).not.toHaveBeenCalled();
   });
 
   it('marks the event as failed after the last attempt, with the error name only', async () => {
@@ -80,19 +80,19 @@ describe('FailureHandler', () => {
 
     await handler.handle(takenEvent(MAX_ATTEMPTS), error);
 
-    expect(failures.markFailed).toHaveBeenCalledWith(
+    expect(results.markFailed).toHaveBeenCalledWith(
       'event-1',
       'token-1',
       'ExternalError',
     );
-    expect(failures.scheduleRetry).not.toHaveBeenCalled();
+    expect(results.scheduleRetry).not.toHaveBeenCalled();
     expect(logError).toHaveBeenCalledWith(
       `Event event-1 failed permanently after ${MAX_ATTEMPTS} attempts`,
     );
   });
 
   it('does not log a permanent failure when the lease was lost', async () => {
-    failures.markFailed.mockResolvedValue(false);
+    results.markFailed.mockResolvedValue(false);
 
     await handler.handle(takenEvent(MAX_ATTEMPTS), new Error('boom'));
 
@@ -112,7 +112,7 @@ describe('FailureHandler', () => {
   it('marks an event taken too many times as failed, without touching its last error', async () => {
     await handler.failExceeded(takenEvent(MAX_ATTEMPTS + 1));
 
-    expect(failures.markFailed).toHaveBeenCalledWith(
+    expect(results.markFailed).toHaveBeenCalledWith(
       'event-1',
       'token-1',
       undefined,
@@ -122,7 +122,7 @@ describe('FailureHandler', () => {
   it('waits longer at each attempt', async () => {
     await handler.handle(takenEvent(3), new Error('boom'));
 
-    const [, , , retryAt] = failures.scheduleRetry.mock.calls[0];
+    const [, , , retryAt] = results.scheduleRetry.mock.calls[0];
     expect(retryAt).toEqual(new Date(NOW.getTime() + 4 * FIRST_DELAY));
   });
 
@@ -140,7 +140,7 @@ describe('FailureHandler', () => {
   });
 
   it('warns when the lease was lost and the retry was not scheduled', async () => {
-    failures.scheduleRetry.mockResolvedValue(false);
+    results.scheduleRetry.mockResolvedValue(false);
 
     await handler.handle(takenEvent(1), new Error('boom'));
 
@@ -150,7 +150,7 @@ describe('FailureHandler', () => {
   });
 
   it('does not reject when the retry cannot be written, and logs it', async () => {
-    failures.scheduleRetry.mockRejectedValue(new Error('db down'));
+    results.scheduleRetry.mockRejectedValue(new Error('db down'));
 
     await expect(
       handler.handle(takenEvent(1), new Error('boom')),
