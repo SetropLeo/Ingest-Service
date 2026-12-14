@@ -38,7 +38,7 @@ It needs Docker and Node.js 24, takes about 3 minutes plus the first image build
 4. kills one instance with `SIGKILL` while it runs events, and starts it again 10 seconds later. The sender spreads requests over both instances and resends what got no `202`;
 5. waits for the queue to empty and compares the database with what the sender knows. Any failed check makes the command exit with code 1.
 
-It removes everything it started, also on failure and on Ctrl+C. The events come from a seed, so a run can be repeated. Output of a run, taken on an earlier version:
+It removes everything it started, also on failure and on Ctrl+C. The events come from a seed, so a run can be repeated. Output of a run:
 
 ```text
 Checks
@@ -53,13 +53,13 @@ Checks
   Out of order without the flag               0             0     PASS
   Flagged out of order without reason         0             0     PASS
   Very late events flagged                    10            10    PASS
-  Events recovered after the crash            more than 0   40    PASS
+  Events recovered after the crash            more than 0   45    PASS
 
 Numbers
   Unique events accepted     2000 in 120 s (1000 per minute)
-  Requests sent              2236 (96 without a 202, resent)
-  Response time p95 / max    4 ms / 63 ms
-  Largest backlog            435 events waiting or running
+  Requests sent              2236 (98 without a 202, resent)
+  Response time p95 / max    5 ms / 42 ms
+  Largest backlog            453 events waiting or running
   Everything processed after 147 s
 ```
 
@@ -95,7 +95,7 @@ In `src/`, `infrastructure/` is technology (configuration, database, external sy
 | Never counted twice | The identity above, and an outcome recorded only by the holder of the current lease | [event-results.ts](src/modules/events/storage/event-results.ts) |
 | Processes are killed at any moment | A 30 s lease: an expired one is taken over, and the patient's order holds. A graceful stop waits up to 10 s. Compose restarts a dead process | [event-queue.ts](src/modules/events/storage/event-queue.ts), [event-worker.ts](src/modules/events/processing/event-worker.ts), [docker-compose.yml](docker-compose.yml) |
 | The external call fails | Waits of 5 s doubling to 5 min, 10 attempts, about 20 minutes; then `failed`, which holds the patient | [failure-handler.ts](src/modules/events/processing/failure-handler.ts), [retry-delay.ts](src/modules/events/processing/retry-delay.ts) |
-| The sender must get an answer at once | The request only validates and writes (p95 of 4 ms in the run above) | [events.controller.ts](src/modules/events/ingestion/events.controller.ts) |
+| The sender must get an answer at once | The request only validates and writes (p95 of 5 ms in the run above) | [events.controller.ts](src/modules/events/ingestion/events.controller.ts) |
 
 The external call happens at least once and the outcome is recorded once. Every call carries the event `id`, so a real external system can ignore a repeat.
 
