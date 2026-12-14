@@ -224,7 +224,7 @@ Read from the environment and from `.env` (`.env.example` works with the MongoDB
 
 ### Tests
 
-`npm test` runs 182 tests with mocks, no Docker. `npm run test:e2e` runs 31 tests against a real MongoDB (`docker compose up -d mongo` first) in a database of its own that is dropped at the end: duplicates, processing, ordering with three instances, recovery after an abandoned lease and a lost lease, and failures with retry. They read `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`). What each spec covers is in [backend architecture §7](docs/architecture/c4/backend/architecture.md#7-testing).
+`npm test` runs 123 tests with mocks, no Docker. It does not cover `modules/events/storage/`: the queries are checked only by the tests with a real MongoDB, which need Docker. `npm run test:e2e` runs 32 tests against a real MongoDB (`docker compose up -d mongo` first) in a database of its own that is dropped at the end: duplicates, processing, ordering with three instances, recovery after an abandoned lease and a lost lease, and failures with retry. They read `E2E_MONGODB_URL` (default `mongodb://127.0.0.1:27017`). What each spec covers is in [backend architecture §7](docs/architecture/c4/backend/architecture.md#7-testing).
 
 ### Scripts
 
