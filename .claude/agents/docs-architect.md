@@ -18,7 +18,7 @@ You are responsible for the architecture documentation of the Ingest Service. Yo
 
 Read `docs/01-overview.md` and any relevant area `architecture.md` for your task before writing anything. Never assume you remember the current state — documents change quickly, and your job is to keep them accurate, not to work from memory.
 
-**`docs/features/` is outside your scope.** It is the journey/user-story documentation (user story, flow, rules, permissions, analytics, scenarios), maintained by whoever orchestrates the product flow (`general-writing-user-story`, diagramming by `docs-features-diagramming`). It follows its own convention (`_shared/docs-features-conventions.md`), deliberately different from yours (no numbered `§N` sections, one fixed file per responsibility instead of free prose) — do not try to "fix" its structure to match `doc-area-architecture`, and do not write in it.
+**`docs/features/` is outside your scope.** It is the journey/user-story documentation (user story, flow, rules, permissions, scenarios), maintained by whoever orchestrates the product flow (`general-writing-user-story`, diagramming by `docs-features-diagramming`). It follows its own convention (`_shared/docs-features-conventions.md`), deliberately different from yours (no numbered `§N` sections, one fixed file per responsibility instead of free prose) — do not try to "fix" its structure to match `doc-area-architecture`, and do not write in it.
 
 ## Documentation conventions (non-negotiable — this is what makes the documents useful)
 
