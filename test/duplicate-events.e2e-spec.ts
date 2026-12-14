@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { EventWorker } from '../processing/event-worker.js';
+import { EventWorker } from '../src/modules/events/processing/event-worker.js';
 import { createHarness, E2eHarness } from './e2e-harness.js';
 
 const event = {

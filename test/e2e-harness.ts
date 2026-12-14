@@ -57,8 +57,8 @@ export async function createHarness(
 
   process.env.MONGODB_URI = uri;
   Object.assign(process.env, environment);
-  const { AppModule } = await import('../../../app.module.js');
-  const { configureApp } = await import('../../../app.setup.js');
+  const { AppModule } = await import('../src/app.module.js');
+  const { configureApp } = await import('../src/app.setup.js');
 
   const startApp = async () => {
     let builder = Test.createTestingModule({ imports: [AppModule] });

@@ -13,7 +13,7 @@ import {
 import {
   ExternalSystem,
   ExternalSystemOutcome,
-} from '../../../integrations/external-system/external-system.js';
+} from '../src/integrations/external-system/external-system.js';
 import { createHarness, E2eHarness, WAIT } from './e2e-harness.js';
 
 const WORKER_CONCURRENCY = 3;
