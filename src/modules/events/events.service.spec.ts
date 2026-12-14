@@ -1,11 +1,15 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventResults } from '../repositories/event-results.js';
-import { OperationsService } from './operations.service.js';
+import { EventResults } from './repositories/event-results.js';
+import { EventsRepository } from './repositories/events.repository.js';
+import { EventsService } from './events.service.js';
 
-describe('OperationsService', () => {
+describe('EventsService', () => {
   const results = { requeueFailed: vi.fn() };
-  const operations = new OperationsService(results as unknown as EventResults);
+  const events = new EventsService(
+    {} as EventsRepository,
+    results as unknown as EventResults,
+  );
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -14,7 +18,7 @@ describe('OperationsService', () => {
   it('answers with the id of the event it put back', async () => {
     results.requeueFailed.mockResolvedValue('requeued');
 
-    await expect(operations.retryFailedEvent('event-1')).resolves.toEqual({
+    await expect(events.retryFailedEvent('event-1')).resolves.toEqual({
       id: 'event-1',
     });
     expect(results.requeueFailed).toHaveBeenCalledWith('event-1');
@@ -23,7 +27,7 @@ describe('OperationsService', () => {
   it('refuses an unknown event', async () => {
     results.requeueFailed.mockResolvedValue('not-found');
 
-    await expect(operations.retryFailedEvent('event-1')).rejects.toThrow(
+    await expect(events.retryFailedEvent('event-1')).rejects.toThrow(
       NotFoundException,
     );
   });
@@ -31,7 +35,7 @@ describe('OperationsService', () => {
   it('refuses an event that has not failed', async () => {
     results.requeueFailed.mockResolvedValue('not-failed');
 
-    await expect(operations.retryFailedEvent('event-1')).rejects.toThrow(
+    await expect(events.retryFailedEvent('event-1')).rejects.toThrow(
       ConflictException,
     );
   });

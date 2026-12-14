@@ -10,10 +10,11 @@ import {
   it,
   vi,
 } from 'vitest';
-import { configureApp } from '../../../app.setup.js';
+import { configureApp } from '../../app.setup.js';
 import { EventsController } from './events.controller.js';
-import { EventsRepository } from '../repositories/events.repository.js';
-import { IngestService } from './ingest.service.js';
+import { EventsRepository } from './repositories/events.repository.js';
+import { EventResults } from './repositories/event-results.js';
+import { EventsService } from './events.service.js';
 
 const validEvent = {
   patientId: 'p-secret-1',
@@ -25,6 +26,7 @@ const validEvent = {
 describe('EventsController', () => {
   let app: INestApplication;
   const repository = { store: vi.fn() };
+  const results = { requeueFailed: vi.fn() };
   const logger = {
     log: vi.fn(),
     error: vi.fn(),
@@ -37,8 +39,9 @@ describe('EventsController', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [EventsController],
       providers: [
-        IngestService,
+        EventsService,
         { provide: EventsRepository, useValue: repository },
+        { provide: EventResults, useValue: results },
       ],
     }).compile();
 
@@ -51,6 +54,7 @@ describe('EventsController', () => {
   beforeEach(() => {
     repository.store.mockReset();
     repository.store.mockResolvedValue(undefined);
+    results.requeueFailed.mockReset();
     Object.values(logger).forEach((fn) => fn.mockClear());
   });
 
@@ -187,6 +191,33 @@ describe('EventsController', () => {
       expect(logged).toContain('MongoServerError');
       expect(logged).not.toContain('p-secret-1');
       expect(logged).not.toContain('bpm');
+    });
+  });
+
+  describe('POST /events/:id/retry', () => {
+    it.each([
+      ['requeued', 202],
+      ['not-found', 404],
+      ['not-failed', 409],
+    ])('answers %s with %i', async (result, status) => {
+      results.requeueFailed.mockResolvedValue(result);
+
+      const response = await request(app.getHttpServer()).post(
+        '/events/event-1/retry',
+      );
+
+      expect(response.status).toBe(status);
+      expect(results.requeueFailed).toHaveBeenCalledWith('event-1');
+    });
+
+    it('answers 202 with the id and nothing else', async () => {
+      results.requeueFailed.mockResolvedValue('requeued');
+
+      const response = await request(app.getHttpServer()).post(
+        '/events/event-1/retry',
+      );
+
+      expect(response.body).toEqual({ id: 'event-1' });
     });
   });
 });
