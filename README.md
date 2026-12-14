@@ -100,7 +100,7 @@ Code layout (`src/`): `infrastructure/` is technology and never imports `modules
 | `infrastructure/database/` | MongoDB connection, write concern and time limits |
 | `infrastructure/external-system/` | The external system as an abstract class, and the simulated one |
 | `infrastructure/logging/` | Turns an error into a name and code, never a message |
-| `modules/health/` | `GET /livez` and `GET /healthz` |
+| `modules/health/` | `GET /healthz` |
 | `modules/events/ingestion/` | Controller, validation, identity of an event |
 | `modules/events/processing/` | Worker, selector of the next event, processor, failure handler |
 | `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results, failures |
@@ -138,7 +138,7 @@ Guarantee in one line: the external call happens at least once, and the outcome 
 | Fixed 30 s lease, fencing by token, at-least-once call | A patient waits up to 30 s after a hard kill, clocks of the machines must agree within a few seconds, a call may repeat | [0015](docs/decisions/0015-call-at-least-once-record-the-outcome-once.md) |
 | Retry, then hold the patient of a failed event instead of skipping it | One failed event stops its patient until a person acts | [0016](docs/decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md) |
 
-The other ADRs (Node.js 24, liveness apart from readiness, a Nest module in `infrastructure/` only where there is a provider, the operations routes inside `events`, the event id in the logs of the processing) are listed in [docs/decisions/](docs/decisions/README.md).
+The other ADRs (Node.js 24, a Nest module in `infrastructure/` only where there is a provider, the operations routes inside `events`, the event id in the logs of the processing) are listed in [docs/decisions/](docs/decisions/README.md).
 
 ## Problems seen and not solved
 
@@ -174,7 +174,6 @@ The other ADRs (Node.js 24, liveness apart from readiness, a Nest module in `inf
 | Route | Purpose |
 |---|---|
 | `POST /events` | Accept one event |
-| `GET /livez` | `200` while the process runs, checks no dependency |
 | `GET /healthz` | `200` when MongoDB answers, `503` otherwise. Used by the Compose health check |
 | `POST /events/:id/retry` | `failed` back to `pending`: `202` with the id, `404` if unknown, `409` if not `failed` |
 

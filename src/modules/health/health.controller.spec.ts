@@ -2,15 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { MongooseHealthIndicator, TerminusModule } from '@nestjs/terminus';
 import request from 'supertest';
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { configureApp } from '../../app.setup.js';
 import { HealthController } from './health.controller.js';
 
@@ -34,26 +26,8 @@ describe('HealthController', () => {
     await app.init();
   });
 
-  beforeEach(() => {
-    mongoose.pingCheck.mockClear();
-  });
-
   afterAll(async () => {
     await app.close();
-  });
-
-  describe('GET /livez', () => {
-    it('returns 200 without checking MongoDB, even when it is down', async () => {
-      withTimeout.mockResolvedValue({
-        mongodb: { status: 'down', message: 'Not connected to database' },
-      });
-
-      const response = await request(app.getHttpServer()).get('/livez');
-
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({ status: 'ok' });
-      expect(mongoose.pingCheck).not.toHaveBeenCalled();
-    });
   });
 
   describe('GET /healthz', () => {
