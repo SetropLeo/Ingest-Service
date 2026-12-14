@@ -17,7 +17,6 @@ describe('validateEnvironment', () => {
       EXTERNAL_SYSTEM_TIMEOUT_MS: 15000,
       RETRY_DELAY_MS: 5000,
       MAX_ATTEMPTS: 10,
-      EXTERNAL_SYSTEM_FAILURE_RATE: 0,
     });
   });
 
@@ -55,9 +54,6 @@ describe('validateEnvironment', () => {
     ['EXTERNAL_SYSTEM_TIMEOUT_MS', '0'],
     ['RETRY_DELAY_MS', '0'],
     ['MAX_ATTEMPTS', '0'],
-    ['EXTERNAL_SYSTEM_FAILURE_RATE', '-0.1'],
-    ['EXTERNAL_SYSTEM_FAILURE_RATE', '1.1'],
-    ['EXTERNAL_SYSTEM_FAILURE_RATE', 'often'],
   ])('refuses %s set to %s', (name, value) => {
     const config = { ...validConfig, [name]: value };
 

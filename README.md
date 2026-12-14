@@ -221,7 +221,6 @@ Read from the environment and from `.env` (`.env.example` works with the MongoDB
 | `RETRY_DELAY_MS` | `5000` | First wait after a failure, doubling up to 5 minutes |
 | `MAX_ATTEMPTS` | `10` | Attempts before `failed`. Crashes count |
 | `EXTERNAL_SYSTEM_DELAY_MS` | `5000` | Duration of the simulated call |
-| `EXTERNAL_SYSTEM_FAILURE_RATE` | `0` | Share of simulated calls that fail, `0` to `1` |
 
 ### Tests
 
