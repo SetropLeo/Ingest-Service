@@ -21,12 +21,14 @@ const EXTERNAL_SYSTEM_TIMEOUT_MS = 1000;
 
 /**
  * Stands in for the slow system. Each call answers with the number of the call,
- * after the gate of that call opens, so a test decides who finishes first.
+ * or fails, after the gate of that call opens, so a test decides who finishes
+ * first and how.
  */
 class FakeExternalSystem extends ExternalSystem {
   readonly calls: string[] = [];
   private holdUntilReleased = false;
   private readonly gates: Array<() => void> = [];
+  private readonly failingCalls = new Set<number>();
 
   /** The next calls wait until `release` is called for them. */
   holdCalls(): void {
@@ -38,9 +40,16 @@ class FakeExternalSystem extends ExternalSystem {
     this.gates[callNumber - 1]();
   }
 
+  /** Lets the call with this position fail. */
+  releaseWithFailure(callNumber: number): void {
+    this.failingCalls.add(callNumber);
+    this.release(callNumber);
+  }
+
   reset(): void {
     this.calls.length = 0;
     this.gates.length = 0;
+    this.failingCalls.clear();
     this.holdUntilReleased = false;
   }
 
@@ -54,6 +63,10 @@ class FakeExternalSystem extends ExternalSystem {
       });
     }
     await sleep(10);
+
+    if (this.failingCalls.has(callNumber)) {
+      throw new Error(`call-${callNumber} failed`);
+    }
 
     return { result: `call-${callNumber}` };
   }
@@ -193,6 +206,37 @@ describe('crash recovery (real MongoDB)', () => {
       attempts: 2,
       outcome: { result: 'call-2' },
     });
+  });
+
+  it('leaves the event of the worker that holds the lease untouched when a worker that lost it fails later', async () => {
+    externalSystem.holdCalls();
+    const app = await harness.startApp();
+    const response = await harness.send(app, {
+      patientId: 'p1',
+      type: 'heart-rate',
+      data: {},
+      ts: '2026-12-12T10:00:00Z',
+    });
+    await vi.waitFor(() => expect(externalSystem.calls).toHaveLength(1), WAIT);
+    await events().updateOne(
+      { _id: response.body.id },
+      { $set: { leaseExpiresAt: new Date(Date.now() - 1000) } },
+    );
+    await vi.waitFor(() => expect(externalSystem.calls).toHaveLength(2), WAIT);
+    const takenOver = await stored(response.body.id);
+
+    externalSystem.releaseWithFailure(1);
+    await sleep(300);
+    expect(await stored(response.body.id)).toEqual(takenOver);
+
+    externalSystem.release(2);
+    await waitForProcessed(1);
+    const processed = await stored(response.body.id);
+    expect(processed).toMatchObject({
+      attempts: 2,
+      outcome: { result: 'call-2' },
+    });
+    expect(processed).not.toHaveProperty('lastError');
   });
 
   it('calls the external system once when two instances race for an abandoned event', async () => {
