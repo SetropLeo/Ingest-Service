@@ -132,21 +132,11 @@ EventSchema.index(
 );
 
 /** Finds the events whose lease expired, which a crashed worker left behind. */
-export const PROCESSING_BY_LEASE_EXPIRY_INDEX = 'processing_by_lease_expiry';
+const PROCESSING_BY_LEASE_EXPIRY_INDEX = 'processing_by_lease_expiry';
 EventSchema.index(
   { leaseExpiresAt: 1 },
   {
     name: PROCESSING_BY_LEASE_EXPIRY_INDEX,
     partialFilterExpression: { status: 'processing' },
-  },
-);
-
-/** Counts the pending events and finds the oldest one, whatever its patient. */
-export const PENDING_BY_ARRIVAL_INDEX = 'pending_by_arrival';
-EventSchema.index(
-  { receivedAt: 1 },
-  {
-    name: PENDING_BY_ARRIVAL_INDEX,
-    partialFilterExpression: { status: 'pending' },
   },
 );

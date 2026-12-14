@@ -12,13 +12,11 @@ import {
 } from 'vitest';
 import { configureApp } from '../../../app.setup.js';
 import { EventRequeue } from '../storage/event-requeue.js';
-import { EventStatistics } from '../storage/event-statistics.js';
 import { OperationsController } from './operations.controller.js';
 import { OperationsService } from './operations.service.js';
 
 describe('OperationsController', () => {
   let app: INestApplication;
-  const statistics = { readQueue: vi.fn() };
   const requeue = { requeueFailed: vi.fn() };
 
   beforeAll(async () => {
@@ -26,7 +24,6 @@ describe('OperationsController', () => {
       controllers: [OperationsController],
       providers: [
         OperationsService,
-        { provide: EventStatistics, useValue: statistics },
         { provide: EventRequeue, useValue: requeue },
       ],
     }).compile();
@@ -42,12 +39,6 @@ describe('OperationsController', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    statistics.readQueue.mockResolvedValue({
-      pending: 2,
-      processing: 1,
-      failed: 0,
-      oldestPendingReceivedAt: null,
-    });
   });
 
   describe('POST /v1/events/:id/retry', () => {
@@ -83,28 +74,6 @@ describe('OperationsController', () => {
 
       expect(response.status).toBe(404);
       expect(requeue.requeueFailed).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('GET /v1/events/stats', () => {
-    it('answers 200 with the counts and no patient data', async () => {
-      const response = await request(app.getHttpServer()).get(
-        '/v1/events/stats',
-      );
-
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({
-        pending: 2,
-        processing: 1,
-        failed: 0,
-        oldestPendingAgeSeconds: null,
-      });
-    });
-
-    it('is only under /v1', async () => {
-      const response = await request(app.getHttpServer()).get('/events/stats');
-
-      expect(response.status).toBe(404);
     });
   });
 });

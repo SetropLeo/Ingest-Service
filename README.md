@@ -103,8 +103,8 @@ Code layout (`src/`): `infrastructure/` is technology and never imports `modules
 | `modules/health/` | `GET /v1/livez` and `GET /v1/healthz` |
 | `modules/events/ingestion/` | Controller, validation, identity of an event |
 | `modules/events/processing/` | Worker, selector of the next event, processor, failure handler |
-| `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results, failures, statistics |
-| `modules/events/operations/` | Statistics and retry routes |
+| `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results, failures |
+| `modules/events/operations/` | Retry route |
 | `scripts/demo/` | The demonstration |
 
 ## How each operating condition is answered
@@ -153,8 +153,7 @@ The other ADRs (Node.js 24, liveness apart from readiness, version in the URL, a
 | MongoDB is one node | A failure stops accepting events. Sent events get `503` and must be resent | A replica set |
 | Retention and growth: 1,000 per minute is `1000 * 60 * 24 = 1.44` million events per day | The collection and its indexes grow without limit | Archive or delete processed events, then sharding by patient |
 | `data` nested about 250 levels deep gets `503` instead of `400` | The sender retries forever. 150 levels are accepted | Limit the depth and answer `400` |
-| `GET /v1/events/stats` and `POST /v1/events/:id/retry` have no authentication | Anyone who can reach the service can read counts and requeue a failed event | Authentication, which the assignment leaves out of scope |
-| The statistics count of pending events takes about 100 ms per 160,000 | Near a million pending events it passes the 1 s limit of the database operations | Keep a counter |
+| `POST /v1/events/:id/retry` has no authentication | Anyone who can reach the service can requeue a failed event | Authentication, which the assignment leaves out of scope |
 | The 20-minute retry schedule with the default waits was not run, and out-of-memory kills and a host reboot were not tested | The schedule is covered by unit tests of the waits and by an e2e test with short waits | Run them on a longer test |
 
 ## With more time
@@ -164,7 +163,8 @@ The other ADRs (Node.js 24, liveness apart from readiness, version in the URL, a
 - A MongoDB replica set, for failover and transactions.
 - Retention of processed events, then sharding.
 - Metrics and alerts: the age of the oldest pending event, `failed` count, attempts per event.
-- Authentication on the operations routes.
+- A route that shows the size of the queue. Today it is only visible in the database.
+- Authentication on the retry route.
 - Continuous integration: lint, type check, unit and e2e tests on every change.
 
 ## Reference
@@ -176,7 +176,6 @@ The other ADRs (Node.js 24, liveness apart from readiness, version in the URL, a
 | `POST /events`, `POST /v1/events` | Accept one event |
 | `GET /v1/livez` | `200` while the process runs, checks no dependency |
 | `GET /v1/healthz` | `200` when MongoDB answers, `503` otherwise. Used by the Compose health check |
-| `GET /v1/events/stats` | `{"pending":12,"processing":3,"failed":1,"oldestPendingAgeSeconds":4}`. `processed` is not counted |
 | `POST /v1/events/:id/retry` | `failed` back to `pending`: `202` with the id, `404` if unknown, `409` if not `failed` |
 
 ### Events

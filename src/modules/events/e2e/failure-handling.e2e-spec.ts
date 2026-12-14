@@ -69,6 +69,7 @@ describe('failure handling (real MongoDB)', () => {
   const events = () =>
     db.collection<{ _id: string; [field: string]: any }>('events');
   const stored = (id: string) => events().findOne({ _id: id });
+  const count = (status: string) => events().countDocuments({ status });
   const waitForStatus = (id: string, status: string) =>
     vi.waitFor(
       async () => expect(await stored(id)).toMatchObject({ status }),
@@ -89,8 +90,6 @@ describe('failure handling (real MongoDB)', () => {
   };
   const retry = (app: INestApplication, id: string) =>
     request(app.getHttpServer()).post(`/v1/events/${id}/retry`);
-  const stats = (app: INestApplication) =>
-    request(app.getHttpServer()).get('/v1/events/stats');
 
   beforeAll(async () => {
     harness = await createHarness(
@@ -156,12 +155,9 @@ describe('failure handling (real MongoDB)', () => {
     expect(JSON.stringify(failed)).not.toContain('failed for p1');
     expect(await stored(waitingId)).toMatchObject({ status: 'pending' });
     expect(externalSystem.calls).not.toContain(2);
-    const response = await stats(app);
-    expect(response.body).toMatchObject({
-      pending: 1,
-      processing: 0,
-      failed: 1,
-    });
+    expect(await count('pending')).toBe(1);
+    expect(await count('processing')).toBe(0);
+    expect(await count('failed')).toBe(1);
   });
 
   it('puts a failed event back with the retry route and runs the queue of the patient in order', async () => {
@@ -199,7 +195,7 @@ describe('failure handling (real MongoDB)', () => {
   });
 
   it('fails without calling the system an event that was taken more times than allowed, after crashes', async () => {
-    const app = await harness.startApp();
+    await harness.startApp();
     await events().insertOne({
       _id: 'crashing',
       patientId: 'p1',
@@ -221,7 +217,7 @@ describe('failure handling (real MongoDB)', () => {
       attempts: MAX_ATTEMPTS + 1,
     });
     expect(externalSystem.calls).toEqual([]);
-    expect((await stats(app)).body.failed).toBe(1);
+    expect(await count('failed')).toBe(1);
   });
 
   it('refuses a processing event next to a failed one of the same patient', async () => {
