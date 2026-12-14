@@ -5,7 +5,7 @@ import {
   MongooseHealthIndicator,
 } from '@nestjs/terminus';
 
-@Controller({ version: '1' })
+@Controller()
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,

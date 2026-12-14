@@ -110,7 +110,7 @@ async function tryToSend(
   body: string,
 ): Promise<string | null> {
   try {
-    const response = await fetch(`${instanceUrl}/v1/events`, {
+    const response = await fetch(`${instanceUrl}/events`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body,

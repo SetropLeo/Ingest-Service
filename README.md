@@ -89,7 +89,7 @@ stateDiagram-v2
     processing --> processed: answer recorded
     processing --> processing: crash or failed call, taken again when the lease or retry wait ends
     processing --> failed: 10 attempts used
-    failed --> pending: POST /v1/events/:id/retry
+    failed --> pending: POST /events/:id/retry
 ```
 
 Code layout (`src/`): `infrastructure/` is technology and never imports `modules/`; a module never imports another module ([ADR 0012](docs/decisions/0012-one-module-per-business-subject.md), checked by `npm run lint`).
@@ -100,7 +100,7 @@ Code layout (`src/`): `infrastructure/` is technology and never imports `modules
 | `infrastructure/database/` | MongoDB connection, write concern and time limits |
 | `infrastructure/external-system/` | The external system as an abstract class, and the simulated one |
 | `infrastructure/logging/` | Turns an error into a name and code, never a message |
-| `modules/health/` | `GET /v1/livez` and `GET /v1/healthz` |
+| `modules/health/` | `GET /livez` and `GET /healthz` |
 | `modules/events/ingestion/` | Controller, validation, identity of an event |
 | `modules/events/processing/` | Worker, selector of the next event, processor, failure handler |
 | `modules/events/storage/` | The only code that knows Mongoose: schema, indexes, queue, lease, results, failures |
@@ -138,7 +138,7 @@ Guarantee in one line: the external call happens at least once, and the outcome 
 | Fixed 30 s lease, fencing by token, at-least-once call | A patient waits up to 30 s after a hard kill, clocks of the machines must agree within a few seconds, a call may repeat | [0015](docs/decisions/0015-call-at-least-once-record-the-outcome-once.md) |
 | Retry, then hold the patient of a failed event instead of skipping it | One failed event stops its patient until a person acts | [0016](docs/decisions/0016-retry-then-hold-the-patient-of-a-failed-event.md) |
 
-The other ADRs (Node.js 24, liveness apart from readiness, version in the URL, a Nest module in `infrastructure/` only where there is a provider, the operations routes inside `events`, the event id in the logs of the processing) are listed in [docs/decisions/](docs/decisions/README.md).
+The other ADRs (Node.js 24, liveness apart from readiness, a Nest module in `infrastructure/` only where there is a provider, the operations routes inside `events`, the event id in the logs of the processing) are listed in [docs/decisions/](docs/decisions/README.md).
 
 ## Problems seen and not solved
 
@@ -149,11 +149,11 @@ The other ADRs (Node.js 24, liveness apart from readiness, version in the URL, a
 | The external call can repeat (crash after the call, before recording) | A real system sees the same event twice | It must deduplicate by the event `id`, which every call carries |
 | Two genuine identical events (same patient, type, `ts` and `data`) become one | A real second reading is counted as a repeat. It shows in `duplicates` | Ask senders for an event id of their own |
 | Wrong sender clocks | Order follows `ts`, so a wrong clock gives a wrong order, and a `ts` far in the past is flagged late | Order by arrival when `ts` is not trusted, which changes the rules |
-| An event that failed for good needs a person | The patient stays stopped until `POST /v1/events/:id/retry`. After an outage of more than 20 minutes, each blocked patient needs one call | A retry of all failed events, and an alert on `failed` |
+| An event that failed for good needs a person | The patient stays stopped until `POST /events/:id/retry`. After an outage of more than 20 minutes, each blocked patient needs one call | A retry of all failed events, and an alert on `failed` |
 | MongoDB is one node | A failure stops accepting events. Sent events get `503` and must be resent | A replica set |
 | Retention and growth: 1,000 per minute is `1000 * 60 * 24 = 1.44` million events per day | The collection and its indexes grow without limit | Archive or delete processed events, then sharding by patient |
 | `data` nested about 250 levels deep gets `503` instead of `400` | The sender retries forever. 150 levels are accepted | Limit the depth and answer `400` |
-| `POST /v1/events/:id/retry` has no authentication | Anyone who can reach the service can requeue a failed event | Authentication, which the assignment leaves out of scope |
+| `POST /events/:id/retry` has no authentication | Anyone who can reach the service can requeue a failed event | Authentication, which the assignment leaves out of scope |
 | The 20-minute retry schedule with the default waits was not run, and out-of-memory kills and a host reboot were not tested | The schedule is covered by unit tests of the waits and by an e2e test with short waits | Run them on a longer test |
 
 ## With more time
@@ -173,10 +173,10 @@ The other ADRs (Node.js 24, liveness apart from readiness, version in the URL, a
 
 | Route | Purpose |
 |---|---|
-| `POST /events`, `POST /v1/events` | Accept one event |
-| `GET /v1/livez` | `200` while the process runs, checks no dependency |
-| `GET /v1/healthz` | `200` when MongoDB answers, `503` otherwise. Used by the Compose health check |
-| `POST /v1/events/:id/retry` | `failed` back to `pending`: `202` with the id, `404` if unknown, `409` if not `failed` |
+| `POST /events` | Accept one event |
+| `GET /livez` | `200` while the process runs, checks no dependency |
+| `GET /healthz` | `200` when MongoDB answers, `503` otherwise. Used by the Compose health check |
+| `POST /events/:id/retry` | `failed` back to `pending`: `202` with the id, `404` if unknown, `409` if not `failed` |
 
 ### Events
 

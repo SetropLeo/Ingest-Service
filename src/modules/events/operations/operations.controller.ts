@@ -1,7 +1,7 @@
 import { Controller, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import { OperationsService } from './operations.service.js';
 
-@Controller({ path: 'events', version: '1' })
+@Controller('events')
 export class OperationsController {
   constructor(private readonly operations: OperationsService) {}
 

@@ -58,22 +58,20 @@ describe('EventsController', () => {
     await app.close();
   });
 
-  describe.each(['/events', '/v1/events'])('POST %s', (path) => {
-    it('returns 202 with the id and stores the event', async () => {
-      const response = await request(app.getHttpServer())
-        .post(path)
-        .send(validEvent);
+  it('returns 202 with the id and stores the event', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/events')
+      .send(validEvent);
 
-      expect(response.status).toBe(202);
-      expect(response.body).toEqual({
-        id: expect.stringMatching(/^[0-9a-f]{64}$/),
-      });
-      expect(repository.store).toHaveBeenCalledWith({
-        _id: response.body.id,
-        ...validEvent,
-        ts: new Date('2026-12-12T10:00:00Z'),
-        receivedAt: expect.any(Date),
-      });
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({
+      id: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(repository.store).toHaveBeenCalledWith({
+      _id: response.body.id,
+      ...validEvent,
+      ts: new Date('2026-12-12T10:00:00Z'),
+      receivedAt: expect.any(Date),
     });
   });
 

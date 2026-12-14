@@ -42,13 +42,13 @@ describe('HealthController', () => {
     await app.close();
   });
 
-  describe('GET /v1/livez', () => {
+  describe('GET /livez', () => {
     it('returns 200 without checking MongoDB, even when it is down', async () => {
       withTimeout.mockResolvedValue({
         mongodb: { status: 'down', message: 'Not connected to database' },
       });
 
-      const response = await request(app.getHttpServer()).get('/v1/livez');
+      const response = await request(app.getHttpServer()).get('/livez');
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ status: 'ok' });
@@ -56,11 +56,11 @@ describe('HealthController', () => {
     });
   });
 
-  describe('GET /v1/healthz', () => {
+  describe('GET /healthz', () => {
     it('returns 200 when the MongoDB ping is up', async () => {
       withTimeout.mockResolvedValue({ mongodb: { status: 'up' } });
 
-      const response = await request(app.getHttpServer()).get('/v1/healthz');
+      const response = await request(app.getHttpServer()).get('/healthz');
 
       expect(response.status).toBe(200);
       expect(response.body.status).toBe('ok');
@@ -71,7 +71,7 @@ describe('HealthController', () => {
         mongodb: { status: 'down', message: 'Not connected to database' },
       });
 
-      const response = await request(app.getHttpServer()).get('/v1/healthz');
+      const response = await request(app.getHttpServer()).get('/healthz');
 
       expect(response.status).toBe(503);
       expect(response.body.status).toBe('error');

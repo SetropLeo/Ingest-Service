@@ -89,7 +89,7 @@ describe('failure handling (real MongoDB)', () => {
     return response.body.id;
   };
   const retry = (app: INestApplication, id: string) =>
-    request(app.getHttpServer()).post(`/v1/events/${id}/retry`);
+    request(app.getHttpServer()).post(`/events/${id}/retry`);
 
   beforeAll(async () => {
     harness = await createHarness(
